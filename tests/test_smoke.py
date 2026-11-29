@@ -36,7 +36,7 @@ def check_installed_trace(wheel):
     assert repowiki.__version__ == version("repowiki")
     assert (package / "server/static/index.html").is_file()
     with ZipFile(wheel) as archive:
-        for source in ("cli.py", "core/graph.py", "core/callgraph.py", "core/testmap.py"):
+        for source in ("cli.py", "core/graph.py", "core/callgraph.py", "core/testmap.py", "core/dataflow.py"):
             assert (package / source).read_bytes() == archive.read(f"repowiki/{source}")
     cli = Path(sysconfig.get_path("scripts")) / ("repowiki.exe" if os.name == "nt" else "repowiki")
     with TemporaryDirectory(prefix="repowiki-wheel-trace-") as work:

@@ -18,6 +18,7 @@ from __future__ import annotations
 import ast
 
 from .callgraph import _collect_defs, _Def, _explicit_imports, _mermaid_id
+from .graph import _build_python_src_index
 from .models import ProjectContext
 
 # Same orientation-aid caps as the call graph: a huge project should still
@@ -46,6 +47,7 @@ def build_dataflow_edges(project: ProjectContext) -> dict[str, set[str]]:
     """
     py_files = [f for f in project.files if f.language == "python" and (f.content or f.preview)]
     path_set = {f.path for f in project.files}
+    py_src_index = _build_python_src_index(path_set)
 
     trees: dict[str, ast.Module] = {}
     funcs: dict[str, list[_Def]] = {}
@@ -85,7 +87,7 @@ def build_dataflow_edges(project: ProjectContext) -> dict[str, set[str]]:
         tree = trees.get(f.path)
         if tree is None:
             continue
-        imports = _explicit_imports(tree, f.path, path_set)
+        imports = _explicit_imports(tree, f.path, path_set, py_src_index)
         for d in funcs.get(f.path, []):
             creates: set[str] = set()
             receives: set[str] = set()

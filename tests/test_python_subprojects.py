@@ -5,6 +5,7 @@ from click.testing import CliRunner
 
 from repowiki.cli import cli
 from repowiki.core.callgraph import build_call_edges
+from repowiki.core.dataflow import build_dataflow_edges
 from repowiki.core.graph import DependencyGraph
 from repowiki.core.models import ProjectContext
 from repowiki.core.scanner import scan_directory
@@ -66,6 +67,13 @@ def test_test_map_names_the_cross_project_test_and_imported_symbol(repo):
 def test_call_graph_uses_the_import_when_the_bare_name_is_not_unique(repo):
     _write(repo, "standalone.py", "def score():\n    return 20\n")
     assert build_call_edges(_project(repo))[f"{_DISPATCH}:run"] == {f"{_SCORE}:score"}
+
+
+def test_dataflow_uses_the_explicitly_imported_cross_project_class(repo):
+    _write(repo, _DISPATCH, "from rules.scoring import Rule\n\ndef run():\n    return Rule()\n")
+    _write(repo, _SCORE, "class Rule:\n    pass\n")
+    _write(repo, "standalone.py", "class Rule:\n    pass\n")
+    assert build_dataflow_edges(_project(repo)) == {f"{_DISPATCH}:run": {f"{_SCORE}:Rule"}}
 
 
 def test_package_initializer_is_an_import_target(repo):
