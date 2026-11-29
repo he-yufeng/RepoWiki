@@ -152,6 +152,35 @@ def trace_imports(repo: str, source: str, target: str, fmt: str):
         click.echo(" -> ".join(path))
 
 
+@cli.command(name="cycles")
+@click.argument("repo", type=click.Path(exists=True, file_okay=False))
+@click.option("--format", "fmt", type=click.Choice(["text", "json"]), default="text", show_default=True)
+@click.option("--check", is_flag=True, help="Exit 1 for a cycle, or 2 for partial coverage with no cycle found.")
+def import_cycles(repo: str, fmt: str, check: bool):
+    """Report circular imports and a real path around each group."""
+    import json
+
+    graph, report = _scan_import_graph(repo)
+    cycles = graph.import_cycles()
+    if fmt == "json":
+        payload = {"cycles": [{"files": members, "witness": path} for members, path in cycles]}
+        if report.partial:
+            payload["partial_coverage"] = report.summary_line()
+        click.echo(json.dumps(payload, ensure_ascii=False))
+    elif cycles:
+        click.echo(f"{len(cycles)} circular import group(s):")
+        for members, path in cycles:
+            click.echo("  " + ", ".join(members))
+            click.echo("    " + " -> ".join(path))
+    else:
+        click.echo("No circular imports found in the scanned import graph.")
+
+    if check and cycles:
+        click.get_current_context().exit(1)
+    if check and report.partial:
+        click.get_current_context().exit(2)
+
+
 @cli.command(name="impact")
 @click.argument("repo", type=click.Path(exists=True, file_okay=False))
 @click.argument("file_path", metavar="FILE")
