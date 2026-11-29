@@ -75,8 +75,23 @@ def check_installed_trace(wheel):
             "dependents": [{"path": middle, "distance": 1}, {"path": entry, "distance": 2}],
             "direct": 1, "total": 2,
         }
-    print(json.dumps({"traceExit": result.returncode, "impactExit": impact.returncode, "version": repowiki.__version__,
-                      "wheelSha256": hashlib.sha256(wheel.read_bytes()).hexdigest(), "packageRoot": str(package)}))
+        cycle_command = [str(cli), "cycles", str(repo), "--check", "--format", "json"]
+        acyclic = subprocess.run(
+            cycle_command, cwd=work, env=env, capture_output=True, text=True, encoding="utf-8", check=True, timeout=20,
+        )
+        assert not acyclic.stderr and json.loads(acyclic.stdout) == {"cycles": []}
+        (repo / leaf).write_text("from service.entry import value\n", encoding="utf-8")
+        cyclic = subprocess.run(
+            cycle_command, cwd=work, env=env, capture_output=True, text=True, encoding="utf-8", check=False, timeout=20,
+        )
+        assert cyclic.returncode == 1 and not cyclic.stderr, cyclic
+        assert json.loads(cyclic.stdout) == {"cycles": [
+            {"files": [leaf, entry, middle], "witness": [leaf, entry, middle, leaf]},
+        ]}
+    print(json.dumps({"traceExit": result.returncode, "impactExit": impact.returncode,
+                      "acyclicCheckExit": acyclic.returncode, "cycleCheckExit": cyclic.returncode,
+                      "version": repowiki.__version__, "wheelSha256": hashlib.sha256(wheel.read_bytes()).hexdigest(),
+                      "packageRoot": str(package)}))
 
 
 if __name__ == "__main__":

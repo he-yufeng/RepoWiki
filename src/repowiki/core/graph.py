@@ -80,18 +80,7 @@ class DependencyGraph:
         for endpoint in (source, target):
             if endpoint not in self.graph:
                 raise ValueError(f"{endpoint!r} is not indexed")
-        if source == target:
-            return [source]
-
-        parents: dict[str, str] = {}
-        for parent, child in nx.bfs_edges(self.graph, source, sort_neighbors=sorted):
-            parents[child] = parent
-            if child == target:
-                chain = [target]
-                while chain[-1] != source:
-                    chain.append(parents[chain[-1]])
-                return list(reversed(chain))
-        return None
+        return _shortest_path(self.graph, source, target)
 
     def impact_of(self, path: str, max_depth: int | None = None) -> list[tuple[str, int]]:
         """Return files that import path, transitively, nearest first."""
@@ -177,19 +166,46 @@ class DependencyGraph:
         ]
         return sorted(isolated)
 
-    def find_circular_dependencies(self, limit: int = 10) -> list[list[str]]:
+    def find_circular_dependencies(self, limit: int | None = 10) -> list[list[str]]:
         """groups of files that import each other in a cycle.
 
         Circular dependencies make a codebase harder to read and refactor -- you
         can't fully understand one file without the others, and they invite
         import-time ordering bugs. Returns each strongly connected component of
         more than one file (a genuine cycle), largest first. Deterministic.
+        Pass None to return every group.
         """
         cycles = [
             sorted(scc) for scc in nx.strongly_connected_components(self.graph) if len(scc) > 1
         ]
         cycles.sort(key=lambda c: (-len(c), c[0]))
         return cycles[:limit]
+
+    def import_cycles(self) -> list[tuple[list[str], list[str]]]:
+        """Return each circular group and one closed import path inside it."""
+        cycles = []
+        for members in self.find_circular_dependencies(limit=None):
+            graph = self.graph.subgraph(members)
+            start = members[0]
+            neighbor = min(node for node in graph.successors(start) if node != start)
+            back = _shortest_path(graph, neighbor, start)
+            assert back is not None  # The members are strongly connected.
+            cycles.append((members, [start, *back]))
+        return cycles
+
+
+def _shortest_path(graph: nx.DiGraph, source: str, target: str) -> list[str] | None:
+    if source == target:
+        return [source]
+    parents: dict[str, str] = {}
+    for parent, child in nx.bfs_edges(graph, source, sort_neighbors=sorted):
+        parents[child] = parent
+        if child == target:
+            chain = [target]
+            while chain[-1] != source:
+                chain.append(parents[chain[-1]])
+            return list(reversed(chain))
+    return None
 
 
 def _pagerank_power_iteration(

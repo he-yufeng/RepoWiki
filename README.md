@@ -106,6 +106,17 @@ repowiki impact . src/repowiki/core/models.py --depth 2 --format json
 
 `impact` follows imports in reverse to find which files depend on the target. It lists each importer once, sorted by the number of import hops and then by path. Use `--depth 1` for direct importers or omit it for every reachable importer. JSON includes `dependents` with each `path` and `distance`, plus `direct` and `total` counts within the requested depth. An indexed file with no importers returns an empty list; an unindexed file is a usage error. Like `trace`, this is a local static scan, not a list of runtime callers.
 
+### Find circular imports
+
+```bash
+repowiki cycles .
+repowiki cycles . --check --format json
+```
+
+`cycles` groups files that can reach one another through imports. Each group includes a real loop you can follow to decide which import to break. The JSON `files` list is the full group; `witness` is one closed path, not every possible loop.
+
+Use `--check` in CI: exit `1` if a loop was found, `2` if coverage is partial and no loop was found, or `0` if the scan finished without finding a loop. Without `--check`, a report with loops still exits successfully. This checks resolved imports in the local scan, not runtime or dynamic imports.
+
 ### Follow imports across Python subprojects
 
 For a Python monorepo, run `trace`, `impact`, or `diff` from the repository root rather than from one package. Source files in a subproject's `src/` directory can be linked to importers elsewhere in the repo when the scan also includes the subproject's `pyproject.toml`. For example, an import of `rules.scoring` can link to `packages/rules/src/rules/scoring.py` from `packages/runner/src/runner/dispatch.py`:

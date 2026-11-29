@@ -106,6 +106,17 @@ repowiki impact . src/repowiki/core/models.py --depth 2 --format json
 
 `impact` 沿导入关系反查依赖这个文件的文件。每个文件只列一次，先按最短导入距离、再按路径排序。`--depth 1` 只查直接导入者，不传则追到所有能到达的文件。JSON 的 `dependents` 逐项列出 `path` 和 `distance`，`direct`、`total` 统计指定深度内的直接和全部导入者。目标已索引但无人导入时返回空列表，没索引到则报用法错误。结果只覆盖本地静态扫描能解析的导入关系，不等同于运行时调用链。
 
+### 找出循环导入
+
+```bash
+repowiki cycles .
+repowiki cycles . --check --format json
+```
+
+`cycles` 把沿导入关系能互相到达的文件分组，并给每组一条真实闭环，方便顺着路径判断该拆哪条导入。JSON 的 `files` 是全组文件，`witness` 只是一条有实际导入边的闭合路径，不罗列所有环。
+
+在 CI 里加 `--check`：发现环退出 `1`；没发现环但扫描不完整退出 `2`；完整扫描未发现环退出 `0`。只查看报告时不加 `--check`，有环也正常退出。它只检查本地扫描解析到的导入，不模拟 Python 运行时或动态导入。
+
 ### 在 Python 多包仓库里跨包追踪
 
 如果一个仓库放了多个用 `src/` 布局的 Python 项目，直接从仓库根目录跑 `trace`、`impact` 或 `diff`，不用切到每个子项目单独扫。只要子项目的 `pyproject.toml` 和目标文件都收进扫描，`packages/runner/src/runner/dispatch.py` 里的 `import rules.scoring` 就能连到 `packages/rules/src/rules/scoring.py`：
