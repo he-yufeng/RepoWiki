@@ -36,32 +36,43 @@ def check_installed_trace(wheel):
     assert repowiki.__version__ == version("repowiki")
     assert (package / "server/static/index.html").is_file()
     with ZipFile(wheel) as archive:
-        for source in ("cli.py", "core/graph.py"):
+        for source in ("cli.py", "core/graph.py", "core/callgraph.py", "core/testmap.py"):
             assert (package / source).read_bytes() == archive.read(f"repowiki/{source}")
     cli = Path(sysconfig.get_path("scripts")) / ("repowiki.exe" if os.name == "nt" else "repowiki")
     with TemporaryDirectory(prefix="repowiki-wheel-trace-") as work:
         repo = Path(work) / "fixture"
-        repo.mkdir()
-        for name, text in {"entry.py": "import middle\n", "middle.py": "import leaf\n", "leaf.py": "value = 1\n"}.items():
-            (repo / name).write_text(text, encoding="utf-8")
+        entry = "packages/service/src/service/entry.py"
+        middle = "packages/service/src/service/middle.py"
+        leaf = "packages/rules/src/rules/leaf.py"
+        files = {
+            "packages/service/pyproject.toml": '[project]\nname = "service"\nversion = "1.0"\n',
+            "packages/rules/pyproject.toml": '[project]\nname = "rules"\nversion = "1.0"\n',
+            entry: "from .middle import value\n",
+            middle: "from rules.leaf import value\n",
+            leaf: "value = 1\n",
+        }
+        for name, text in files.items():
+            file = repo / name
+            file.parent.mkdir(parents=True, exist_ok=True)
+            file.write_text(text, encoding="utf-8")
         env = {**os.environ, "HOME": work, "USERPROFILE": work}
         env.pop("PYTHONPATH", None)
         result = subprocess.run(
-            [str(cli), "trace", str(repo), "entry.py", "leaf.py", "--format", "json"],
+            [str(cli), "trace", str(repo), entry, leaf, "--format", "json"],
             cwd=work, env=env, capture_output=True, text=True, encoding="utf-8", check=True, timeout=20,
         )
         assert not result.stderr, result.stderr
         assert json.loads(result.stdout) == {
-            "source": "entry.py", "target": "leaf.py", "path": ["entry.py", "middle.py", "leaf.py"], "hops": 2,
+            "source": entry, "target": leaf, "path": [entry, middle, leaf], "hops": 2,
         }
         impact = subprocess.run(
-            [str(cli), "impact", str(repo), "leaf.py", "--format", "json"],
+            [str(cli), "impact", str(repo), leaf, "--format", "json"],
             cwd=work, env=env, capture_output=True, text=True, encoding="utf-8", check=True, timeout=20,
         )
         assert not impact.stderr, impact.stderr
         assert json.loads(impact.stdout) == {
-            "file": "leaf.py",
-            "dependents": [{"path": "middle.py", "distance": 1}, {"path": "entry.py", "distance": 2}],
+            "file": leaf,
+            "dependents": [{"path": middle, "distance": 1}, {"path": entry, "distance": 2}],
             "direct": 1, "total": 2,
         }
     print(json.dumps({"traceExit": result.returncode, "impactExit": impact.returncode, "version": repowiki.__version__,

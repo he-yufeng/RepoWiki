@@ -11,6 +11,7 @@ from __future__ import annotations
 import ast
 from dataclasses import dataclass
 
+from .graph import _build_python_src_index, _resolve_import
 from .models import ProjectContext
 
 # Orientation aid, not a build artifact: cap the picture so a huge project
@@ -48,15 +49,17 @@ def _collect_defs(tree: ast.Module, path: str) -> list[_Def]:
     return defs
 
 
-def _explicit_imports(tree: ast.Module, path: str, path_set: set[str]) -> dict[str, str]:
+def _explicit_imports(
+    tree: ast.Module, path: str, path_set: set[str], py_src_index: dict[str, str | None],
+) -> dict[str, str]:
     """Map names brought in by `from m import f` to the defining file, when the
     module resolves inside the project."""
-    from .graph import _resolve_import
-
     out: dict[str, str] = {}
     for node in ast.walk(tree):
         if isinstance(node, ast.ImportFrom) and node.module:
-            target = _resolve_import(node.module, path, "python", path_set)
+            target = _resolve_import(
+                node.module, path, "python", path_set, py_src_index=None if node.level else py_src_index,
+            )
             if target:
                 for alias in node.names:
                     out[alias.asname or alias.name] = target
@@ -67,6 +70,7 @@ def build_call_edges(project: ProjectContext) -> dict[str, set[str]]:
     """Return caller node id -> set of callee node ids for Python files."""
     py_files = [f for f in project.files if f.language == "python" and (f.content or f.preview)]
     path_set = {f.path for f in project.files}
+    py_src_index = _build_python_src_index(path_set)
 
     defs_by_file: dict[str, list[_Def]] = {}
     by_id: dict[str, _Def] = {}
@@ -115,7 +119,7 @@ def build_call_edges(project: ProjectContext) -> dict[str, set[str]]:
         tree = trees.get(f.path)
         if tree is None:
             continue
-        imports = _explicit_imports(tree, f.path, path_set)
+        imports = _explicit_imports(tree, f.path, path_set, py_src_index)
         for d in defs_by_file.get(f.path, []):
             class_prefix = ""
             if "." in d.qualname:
