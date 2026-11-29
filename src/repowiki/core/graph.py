@@ -53,6 +53,7 @@ class DependencyGraph:
         dg = cls()
         path_set = {f.path for f in project.files}
         dg._file_paths = path_set
+        py_src_index = _build_python_src_index(path_set)
 
         # add all files as nodes
         for f in project.files:
@@ -68,7 +69,7 @@ class DependencyGraph:
             for pat in patterns:
                 for match in pat.finditer(content):
                     import_path = match.group(1)
-                    resolved = _resolve_import(import_path, f.path, f.language, path_set)
+                    resolved = _resolve_import(import_path, f.path, f.language, path_set, py_src_index=py_src_index)
                     if resolved and resolved != f.path:
                         dg.graph.add_edge(f.path, resolved)
 
@@ -242,11 +243,35 @@ def _mermaid_id(name: str) -> str:
     return re.sub(r"[^a-zA-Z0-9_]", "_", name)
 
 
+def _build_python_src_index(known_paths: set[str]) -> dict[str, str | None]:
+    """Map nested src-layout modules to files, or None when ambiguous."""
+    roots = {path.removesuffix("pyproject.toml") + "src" for path in known_paths if path.endswith("/pyproject.toml")}
+    if not roots:
+        return {}
+
+    index: dict[str, str | None] = {}
+    for path in known_paths:
+        if not path.endswith(".py"):
+            continue
+        parts = path.split("/")
+        for i in range(len(parts) - 2, 0, -1):
+            if parts[i] != "src" or "/".join(parts[:i + 1]) not in roots:
+                continue
+            module = "/".join(parts[i + 1:]).removesuffix(".py")
+            if module != "__init__":
+                module = module.removesuffix("/__init__")
+                index[module] = None if module in index else path
+            break
+    return index
+
+
 def _resolve_import(
     import_path: str,
     source_file: str,
     language: str,
     known_paths: set[str],
+    *,
+    py_src_index: dict[str, str | None] | None = None,
 ) -> str | None:
     """try to resolve an import string to an actual file path in the project."""
     if language in ("python", "pyi"):
@@ -291,6 +316,8 @@ def _resolve_import(
         if c in known_paths:
             return c
 
+    if py_src_index and language in ("python", "pyi") and not import_path.startswith("."):
+        return py_src_index.get(rel)
     return None
 
 

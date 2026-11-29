@@ -106,6 +106,16 @@ repowiki impact . src/repowiki/core/models.py --depth 2 --format json
 
 `impact` 沿导入关系反查依赖这个文件的文件。每个文件只列一次，先按最短导入距离、再按路径排序。`--depth 1` 只查直接导入者，不传则追到所有能到达的文件。JSON 的 `dependents` 逐项列出 `path` 和 `distance`，`direct`、`total` 统计指定深度内的直接和全部导入者。目标已索引但无人导入时返回空列表，没索引到则报用法错误。结果只覆盖本地静态扫描能解析的导入关系，不等同于运行时调用链。
 
+### 在 Python 多包仓库里跨包追踪
+
+如果一个仓库放了多个用 `src/` 布局的 Python 项目，直接从仓库根目录跑 `trace`、`impact` 或 `diff`，不用切到每个子项目单独扫。只要子项目的 `pyproject.toml` 和目标文件都收进扫描，`packages/runner/src/runner/dispatch.py` 里的 `import rules.scoring` 就能连到 `packages/rules/src/rules/scoring.py`：
+
+```bash
+repowiki trace . packages/runner/src/runner/dispatch.py packages/rules/src/rules/scoring.py
+```
+
+仓库根和根级 `src/` 还是按原顺序优先匹配。剩下的模块如果有多个子项目同名，RepoWiki 不猜其中一个。整个过程只看这次扫到的文件，不装包，也不解析构建配置。
+
 ## 语言与模型
 
 识别 Python、JavaScript、TypeScript、Go、Rust、Java、Kotlin、C/C++、C#、Ruby、PHP、Swift 等 30+ 种语言。litellm 的 100+ 提供商都能用，用别名选一个，或直接传模型名：

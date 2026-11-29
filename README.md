@@ -106,6 +106,16 @@ repowiki impact . src/repowiki/core/models.py --depth 2 --format json
 
 `impact` follows imports in reverse to find which files depend on the target. It lists each importer once, sorted by the number of import hops and then by path. Use `--depth 1` for direct importers or omit it for every reachable importer. JSON includes `dependents` with each `path` and `distance`, plus `direct` and `total` counts within the requested depth. An indexed file with no importers returns an empty list; an unindexed file is a usage error. Like `trace`, this is a local static scan, not a list of runtime callers.
 
+### Follow imports across Python subprojects
+
+For a Python monorepo, run `trace`, `impact`, or `diff` from the repository root rather than from one package. Source files in a subproject's `src/` directory can be linked to importers elsewhere in the repo when the scan also includes the subproject's `pyproject.toml`. For example, an import of `rules.scoring` can link to `packages/rules/src/rules/scoring.py` from `packages/runner/src/runner/dispatch.py`:
+
+```bash
+repowiki trace . packages/runner/src/runner/dispatch.py packages/rules/src/rules/scoring.py
+```
+
+The existing root and top-level `src/` matches take precedence. If several subprojects supply the same unresolved module, RepoWiki leaves the import unlinked rather than choosing one. This does not install packages or interpret build configuration; it only uses the files in the scan.
+
 ## Languages & Models
 
 Detects Python, JavaScript, TypeScript, Go, Rust, Java, Kotlin, C/C++, C#, Ruby, PHP, Swift, and 30+ more. Any of litellm's 100+ providers works — pick one with an alias or pass it directly:

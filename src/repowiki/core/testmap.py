@@ -17,7 +17,7 @@ import ast
 import re
 from dataclasses import dataclass, field
 
-from .graph import _resolve_import
+from .graph import _build_python_src_index, _resolve_import
 from .models import ProjectContext
 
 # Orientation aid: a megarepo with a test pyramid this tall is still shown as
@@ -77,12 +77,16 @@ class TestMap:
         return len(self.by_source)
 
 
-def _py_reach(tree: ast.Module, path: str, path_set: set[str]) -> dict[str, set[str]]:
+def _py_reach(
+    tree: ast.Module, path: str, path_set: set[str], py_src_index: dict[str, str | None],
+) -> dict[str, set[str]]:
     """Source file -> names imported from it by one Python test file."""
     out: dict[str, set[str]] = {}
     for node in ast.walk(tree):
         if isinstance(node, ast.ImportFrom) and node.module:
-            target = _resolve_import(node.module, path, "python", path_set)
+            target = _resolve_import(
+                node.module, path, "python", path_set, py_src_index=None if node.level else py_src_index,
+            )
             if target:
                 names = out.setdefault(target, set())
                 for alias in node.names:
@@ -90,7 +94,7 @@ def _py_reach(tree: ast.Module, path: str, path_set: set[str]) -> dict[str, set[
                         names.add(alias.asname or alias.name)
         elif isinstance(node, ast.Import):
             for alias in node.names:
-                target = _resolve_import(alias.name, path, "python", path_set)
+                target = _resolve_import(alias.name, path, "python", path_set, py_src_index=py_src_index)
                 if target:
                     out.setdefault(target, set())
     return out
@@ -119,6 +123,7 @@ def _js_reach(content: str, path: str, path_set: set[str]) -> dict[str, set[str]
 def build_test_map(project: ProjectContext) -> TestMap:
     """Index which test files import which source files, and name the gaps."""
     path_set = {f.path for f in project.files}
+    py_src_index = _build_python_src_index(path_set)
     test_map = TestMap()
 
     for f in project.files:
@@ -127,7 +132,7 @@ def build_test_map(project: ProjectContext) -> TestMap:
         content = f.content or f.preview or ""
         if f.language in ("python", "pyi"):
             try:
-                reach = _py_reach(ast.parse(content), f.path, path_set)
+                reach = _py_reach(ast.parse(content), f.path, path_set, py_src_index)
             except SyntaxError:
                 reach = {}
         elif f.language in ("javascript", "typescript", "jsx", "tsx", "mjs", "cjs"):
