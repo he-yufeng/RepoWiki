@@ -127,6 +127,14 @@ repowiki check-imports . --from src/repowiki/core --to src/repowiki/server --for
 
 两侧都用相对仓库根目录的文件或目录。报告按路径排序，指出哪个文件导入了哪个文件；反向导入和经过第三方模块的间接依赖不算违规。发现直接违规退出 `1`；扫描不全且尚未发现违规，或规则参数无效，退出 `2`。两侧都必须匹配到已索引文件，也不能重叠。退出 `0` 只说明这次完整扫描中没有发现违规，不涵盖动态导入、忽略文件或无法解析的模块别名。
 
+### 导出完整导入图
+
+```bash
+repowiki graph . --format json
+```
+
+`graph` 导出所有已索引文件及其语言、行数，并把每条能解析的导入边写成 `{importer, dependency}`。文件和边都稳定排序，没有导入的文件也保留在节点里。JSON 还包含 `root`；扫描不完整时用 `partial_coverage` 说明原因。文本模式先显示文件和边数，再列出同样的边。这只是本地静态扫描的只读视图，不模拟运行时或动态导入，也不会因为扫描不完整就让查看命令失败。
+
 ### 在 Python 多包仓库里跨包追踪
 
 如果一个仓库放了多个用 `src/` 布局的 Python 项目，直接从仓库根目录跑 `trace`、`impact` 或 `diff`，不用切到每个子项目单独扫。只要子项目的 `pyproject.toml` 和目标文件都收进扫描，`packages/runner/src/runner/dispatch.py` 里的 `import rules.scoring` 就能连到 `packages/rules/src/rules/scoring.py`：

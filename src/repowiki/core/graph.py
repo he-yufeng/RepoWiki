@@ -111,6 +111,18 @@ class DependencyGraph:
             if dependency in dependencies
         )
 
+    def import_snapshot(self) -> dict[str, list[dict]]:
+        """Return every indexed file and resolved import edge in stable order."""
+        files = [
+            {"path": node, **self.graph.nodes[node]}
+            for node in sorted(self.graph.nodes)
+        ]
+        edges = [
+            {"importer": importer, "dependency": dependency}
+            for importer, dependency in sorted(self.graph.edges)
+        ]
+        return {"files": files, "edges": edges}
+
     def rank_files(self) -> list[tuple[str, float]]:
         """return files ranked by PageRank (most important first)."""
         if not self.graph.nodes:
