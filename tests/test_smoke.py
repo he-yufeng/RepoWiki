@@ -80,7 +80,28 @@ def check_installed_trace(wheel):
             cycle_command, cwd=work, env=env, capture_output=True, text=True, encoding="utf-8", check=True, timeout=20,
         )
         assert not acyclic.stderr and json.loads(acyclic.stdout) == {"cycles": []}
+        boundary_command = [
+            str(cli), "check-imports", str(repo), "--from", "packages/rules",
+            "--to", "packages/service", "--format", "json",
+        ]
+        checked = subprocess.run(
+            boundary_command, cwd=work, env=env, capture_output=True, text=True, encoding="utf-8", check=True, timeout=20,
+        )
+        assert not checked.stderr and json.loads(checked.stdout)["violations"] == []
+        binary = repo / "binary.py"
+        binary.write_bytes(b"\x00\x7f\x01" * 16)
+        incomplete = subprocess.run(
+            boundary_command, cwd=work, env=env, capture_output=True, text=True, encoding="utf-8", check=False, timeout=20,
+        )
+        assert incomplete.returncode == 2 and "Partial coverage:" in incomplete.stderr, incomplete
+        assert "binary" in json.loads(incomplete.stdout)["partial_coverage"]
+        binary.unlink()
         (repo / leaf).write_text("from service.entry import value\n", encoding="utf-8")
+        violation = subprocess.run(
+            boundary_command, cwd=work, env=env, capture_output=True, text=True, encoding="utf-8", check=False, timeout=20,
+        )
+        assert violation.returncode == 1 and not violation.stderr, violation
+        assert json.loads(violation.stdout)["violations"] == [{"importer": leaf, "dependency": entry}]
         cyclic = subprocess.run(
             cycle_command, cwd=work, env=env, capture_output=True, text=True, encoding="utf-8", check=False, timeout=20,
         )
@@ -90,6 +111,8 @@ def check_installed_trace(wheel):
         ]}
     print(json.dumps({"traceExit": result.returncode, "impactExit": impact.returncode,
                       "acyclicCheckExit": acyclic.returncode, "cycleCheckExit": cyclic.returncode,
+                      "importCheckExit": checked.returncode, "importViolationExit": violation.returncode,
+                      "importPartialExit": incomplete.returncode,
                       "version": repowiki.__version__, "wheelSha256": hashlib.sha256(wheel.read_bytes()).hexdigest(),
                       "packageRoot": str(package)}))
 

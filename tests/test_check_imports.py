@@ -1,0 +1,99 @@
+import json
+
+import pytest
+from click.testing import CliRunner
+
+from repowiki.cli import cli
+
+
+def _repo(root, files):
+    for name, body in files.items():
+        path = root / name
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(body, encoding="utf-8")
+    return root
+
+
+def _check(repo, source="src/domain", target="src/adapters", *options):
+    return CliRunner().invoke(cli, ["check-imports", str(repo), "--from", source, "--to", target, *options])
+
+
+def test_check_imports_reports_sorted_direct_edges_in_an_acyclic_repo(tmp_path):
+    repo = _repo(tmp_path, {
+        "src/domain/z.py": "from adapters.state import name\n",
+        "src/domain/a.py": "from adapters.state import name\nfrom adapters.client import value\n",
+        "src/adapters/client.py": "value = 1\n",
+        "src/adapters/state.py": "name = 'ready'\n",
+    })
+    args = (r".\src\domain", "src/adapters/", "--format", "json")
+    result = _check(repo, *args)
+    assert result.exit_code == 1, result.output
+    assert result.stderr == ""
+    assert json.loads(result.stdout) == {
+        "from": "src/domain", "to": "src/adapters",
+        "violations": [
+            {"importer": "src/domain/a.py", "dependency": "src/adapters/client.py"},
+            {"importer": "src/domain/a.py", "dependency": "src/adapters/state.py"},
+            {"importer": "src/domain/z.py", "dependency": "src/adapters/state.py"},
+        ],
+    }
+    assert _check(repo, *args).stdout == result.stdout
+
+    text = _check(repo, "src/domain/a.py", "src/adapters/client.py")
+    assert text.exit_code == 1, text.output
+    assert "src/domain/a.py -> src/adapters/client.py" in text.stdout
+    assert "src/adapters/state.py" not in text.stdout
+
+
+def test_check_imports_does_not_count_reverse_transitive_or_similarly_named_paths(tmp_path):
+    repo = _repo(tmp_path, {
+        "src/domain/policy.py": "from shared.relay import value\nfrom adapters_extra.types import name\n",
+        "src/domain_extra/other.py": "from adapters.client import value\n",
+        "src/adapters/client.py": "from domain.rules import value\n",
+        "src/domain/rules.py": "value = 1\n",
+        "src/shared/relay.py": "from adapters.client import value\n",
+        "src/adapters_extra/types.py": "name = 'other'\n",
+    })
+    forward = _check(repo, "src/domain", "src/adapters", "--format", "json")
+    assert forward.exit_code == 0 and not forward.stderr, forward.output
+    assert json.loads(forward.stdout)["violations"] == []
+
+    reverse = _check(repo, "src/adapters", "src/domain", "--format", "json")
+    assert reverse.exit_code == 1, reverse.output
+    assert json.loads(reverse.stdout)["violations"] == [
+        {"importer": "src/adapters/client.py", "dependency": "src/domain/rules.py"},
+    ]
+
+
+@pytest.mark.parametrize("source,target,reason", [
+    ("src/missing", "src/adapters", "matches no indexed files"),
+    ("src/domain", "src/typo", "matches no indexed files"),
+    ("src", "src/domain", "overlap"),
+    ("", "src/adapters", "repo-relative"),
+    ("/src/domain", "src/adapters", "repo-relative"),
+    (r"C:\src\domain", "src/adapters", "repo-relative"),
+    ("src/domain/../domain", "src/adapters", "repo-relative"),
+])
+def test_check_imports_rejects_invalid_scopes(tmp_path, source, target, reason):
+    repo = _repo(tmp_path, {
+        "src/domain/a.py": "value = 1\n",
+        "src/adapters/client.py": "value = 2\n",
+    })
+    result = _check(repo, source, target, "--format", "json")
+    assert result.exit_code == 2 and not result.stdout, result.output
+    assert reason in result.stderr
+
+
+@pytest.mark.parametrize("has_violation,exit_code", [(False, 2), (True, 1)])
+def test_check_imports_does_not_pass_on_partial_coverage(tmp_path, has_violation, exit_code):
+    repo = _repo(tmp_path, {
+        "src/domain/a.py": "from adapters.client import value\n" if has_violation else "value = 1\n",
+        "src/adapters/client.py": "value = 2\n",
+    })
+    (repo / "src/domain/binary.py").write_bytes(b"\x00\x7f\x01" * 16)
+    result = _check(repo, "src/domain", "src/adapters", "--format", "json")
+    assert result.exit_code == exit_code, result.output
+    payload = json.loads(result.stdout)
+    assert bool(payload["violations"]) == has_violation
+    assert "binary" in payload["partial_coverage"]
+    assert "Partial coverage:" in result.stderr
