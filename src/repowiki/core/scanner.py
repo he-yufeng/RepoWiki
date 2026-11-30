@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import logging
 import os
+import stat
 from fnmatch import fnmatch
 from pathlib import Path
 
@@ -313,11 +314,16 @@ def scan_directory(
                 report.candidates += 1
 
             try:
-                size = full.stat().st_size
+                info = full.stat()
             except OSError:
                 continue
-            if size > max_file_size or size == 0:
-                if report is not None and size > max_file_size:
+            size = info.st_size
+            if size == 0:
+                if report is not None and stat.S_ISREG(info.st_mode):
+                    report.candidates -= 1
+                continue
+            if size > max_file_size:
+                if report is not None:
                     report.oversized_count += 1
                     if len(report.oversized) < 3:
                         report.oversized.append(rel_posix)

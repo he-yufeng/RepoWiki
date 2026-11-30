@@ -47,6 +47,7 @@ def check_installed_trace(wheel):
         files = {
             "packages/service/pyproject.toml": '[project]\nname = "service"\nversion = "1.0"\n',
             "packages/rules/pyproject.toml": '[project]\nname = "rules"\nversion = "1.0"\n',
+            "packages/rules/src/rules/__init__.py": "",
             entry: "from .middle import value\n",
             middle: "from rules.leaf import value\n",
             leaf: "value = 1\n",

@@ -84,6 +84,20 @@ def test_check_imports_rejects_invalid_scopes(tmp_path, source, target, reason):
     assert reason in result.stderr
 
 
+def test_check_imports_accepts_complete_scan_with_empty_package_markers(tmp_path):
+    repo = _repo(tmp_path, {
+        "src/domain/__init__.py": "",
+        "src/domain/a.py": "value = 1\n",
+        "src/adapters/__init__.py": "",
+        "src/adapters/client.py": "value = 2\n",
+    })
+    result = _check(repo, "src/domain", "src/adapters", "--format", "json")
+    assert result.exit_code == 0 and not result.stderr, result.output
+    assert json.loads(result.stdout) == {
+        "from": "src/domain", "to": "src/adapters", "violations": [],
+    }
+
+
 @pytest.mark.parametrize("has_violation,exit_code", [(False, 2), (True, 1)])
 def test_check_imports_does_not_pass_on_partial_coverage(tmp_path, has_violation, exit_code):
     repo = _repo(tmp_path, {
