@@ -117,6 +117,16 @@ repowiki cycles . --check --format json
 
 在 CI 里加 `--check`：发现环退出 `1`；没发现环但扫描不完整退出 `2`；完整扫描未发现环退出 `0`。只查看报告时不加 `--check`，有环也正常退出。它只检查本地扫描解析到的导入，不模拟 Python 运行时或动态导入。
 
+### 在 CI 固定依赖方向
+
+没有循环，也可能出现底层反过来依赖上层。比如在 RepoWiki 仓库里，可以检查核心模块有没有直接导入 Web 服务：
+
+```bash
+repowiki check-imports . --from src/repowiki/core --to src/repowiki/server --format json
+```
+
+两侧都用相对仓库根目录的文件或目录。报告按路径排序，指出哪个文件导入了哪个文件；反向导入和经过第三方模块的间接依赖不算违规。发现直接违规退出 `1`；扫描不全且尚未发现违规，或规则参数无效，退出 `2`。两侧都必须匹配到已索引文件，也不能重叠。退出 `0` 只说明这次完整扫描中没有发现违规，不涵盖动态导入、忽略文件或无法解析的模块别名。
+
 ### 在 Python 多包仓库里跨包追踪
 
 如果一个仓库放了多个用 `src/` 布局的 Python 项目，直接从仓库根目录跑 `trace`、`impact` 或 `diff`，不用切到每个子项目单独扫。只要子项目的 `pyproject.toml` 和目标文件都收进扫描，`packages/runner/src/runner/dispatch.py` 里的 `import rules.scoring` 就能连到 `packages/rules/src/rules/scoring.py`：

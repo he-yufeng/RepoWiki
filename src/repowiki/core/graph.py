@@ -93,6 +93,24 @@ class DependencyGraph:
             key=lambda item: (item[1], item[0]),
         )
 
+    def direct_imports_between(self, source: str, target: str) -> list[tuple[str, str]]:
+        """Return direct edges between two disjoint repo-relative path scopes."""
+        def select(scope: str) -> set[str]:
+            files = {path for path in self.graph if path == scope or path.startswith(scope + "/")}
+            if not files:
+                raise ValueError(f"{scope!r} matches no indexed files")
+            return files
+
+        importers, dependencies = select(source), select(target)
+        if not importers.isdisjoint(dependencies):
+            raise ValueError(f"Scopes {source!r} and {target!r} overlap")
+        return sorted(
+            (path, dependency)
+            for path in importers
+            for dependency in self.graph.successors(path)
+            if dependency in dependencies
+        )
+
     def rank_files(self) -> list[tuple[str, float]]:
         """return files ranked by PageRank (most important first)."""
         if not self.graph.nodes:

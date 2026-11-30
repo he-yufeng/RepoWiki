@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import os
+from pathlib import PurePosixPath, PureWindowsPath
 
 import click
 from rich.console import Console
@@ -178,6 +179,53 @@ def import_cycles(repo: str, fmt: str, check: bool):
     if check and cycles:
         click.get_current_context().exit(1)
     if check and report.partial:
+        click.get_current_context().exit(2)
+
+
+def _import_scope(value: str) -> str:
+    scope = PurePosixPath(value.replace("\\", "/"))
+    if not scope.parts or scope.is_absolute() or PureWindowsPath(value).drive or ".." in scope.parts:
+        raise click.UsageError(f"Expected a repo-relative file or directory, got {value!r}")
+    return scope.as_posix()
+
+
+@cli.command(name="check-imports")
+@click.argument("repo", type=click.Path(exists=True, file_okay=False))
+@click.option("--from", "source", required=True, metavar="PATH", help="Repo-relative importer file or directory.")
+@click.option("--to", "target", required=True, metavar="PATH", help="Repo-relative dependency file or directory.")
+@click.option("--format", "fmt", type=click.Choice(["text", "json"]), default="text", show_default=True)
+def check_imports(repo: str, source: str, target: str, fmt: str):
+    """Reject direct imports from one path scope to another.
+
+    Exits 1 when a violation is found, or 2 if the check is incomplete or invalid.
+    """
+    import json
+
+    source, target = _import_scope(source), _import_scope(target)
+    graph, report = _scan_import_graph(repo)
+    try:
+        violations = graph.direct_imports_between(source, target)
+    except ValueError as exc:
+        raise click.UsageError(str(exc)) from exc
+
+    if fmt == "json":
+        payload = {
+            "from": source, "to": target,
+            "violations": [{"importer": importer, "dependency": dependency} for importer, dependency in violations],
+        }
+        if report.partial:
+            payload["partial_coverage"] = report.summary_line()
+        click.echo(json.dumps(payload, ensure_ascii=False))
+    elif violations:
+        click.echo(f"{len(violations)} direct import violation(s):")
+        for importer, dependency in violations:
+            click.echo(f"  {importer} -> {dependency}")
+    else:
+        click.echo(f"No direct imports from {source} to {target} found in the scanned graph.")
+
+    if violations:
+        click.get_current_context().exit(1)
+    if report.partial:
         click.get_current_context().exit(2)
 
 

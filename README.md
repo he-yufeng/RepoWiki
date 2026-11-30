@@ -117,6 +117,16 @@ repowiki cycles . --check --format json
 
 Use `--check` in CI: exit `1` if a loop was found, `2` if coverage is partial and no loop was found, or `0` if the scan finished without finding a loop. Without `--check`, a report with loops still exits successfully. This checks resolved imports in the local scan, not runtime or dynamic imports.
 
+### Keep imports pointing the right way
+
+An import can break your layering without creating a cycle. For example, check that RepoWiki's core does not import its web server:
+
+```bash
+repowiki check-imports . --from src/repowiki/core --to src/repowiki/server --format json
+```
+
+Each scope is a file or directory relative to the repository root. The check reports the exact importer and dependency paths, in sorted order. Reverse imports and chains through a third scope are not violations. A `1` means at least one direct import broke the rule; `2` means the scan was partial with no known violation, or the rule is invalid. Both scopes must match indexed files and must not overlap. A `0` means no violation in the completed scan, not that dynamic imports, ignored files or unresolved module aliases were checked.
+
 ### Follow imports across Python subprojects
 
 For a Python monorepo, run `trace`, `impact`, or `diff` from the repository root rather than from one package. Source files in a subproject's `src/` directory can be linked to importers elsewhere in the repo when the scan also includes the subproject's `pyproject.toml`. For example, an import of `rules.scoring` can link to `packages/rules/src/rules/scoring.py` from `packages/runner/src/runner/dispatch.py`:
