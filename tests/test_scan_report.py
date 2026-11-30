@@ -5,6 +5,8 @@ incomplete one. These tests pin the report fields and the overview-page
 coverage note.
 """
 
+from pathlib import Path
+
 from repowiki.core.models import ProjectContext, ProjectOverview, ScanReport
 from repowiki.core.scanner import scan_directory
 from repowiki.core.wiki_builder import WikiBuilder
@@ -36,6 +38,38 @@ def test_report_marks_full_coverage_as_not_partial(tmp_path):
 
     assert report.candidates == report.kept == 2
     assert not report.partial
+
+
+def test_report_does_not_count_known_empty_files(tmp_path):
+    (tmp_path / "__init__.py").touch()
+    (tmp_path / "a.py").write_text("value = 1\n", encoding="utf-8")
+
+    report = ScanReport()
+    files = scan_directory(tmp_path, report=report)
+
+    assert [file.path for file in files] == ["a.py"]
+    assert report.candidates == report.kept == 1
+    assert not report.partial
+
+
+def test_report_keeps_unreadable_files_in_candidate_count(tmp_path, monkeypatch):
+    unreadable = tmp_path / "unreadable.py"
+    unreadable.write_text("value = 1\n", encoding="utf-8")
+    (tmp_path / "readable.py").write_text("value = 2\n", encoding="utf-8")
+    read_bytes = Path.read_bytes
+
+    def read_existing(path):
+        if path == unreadable:
+            raise PermissionError(path)
+        return read_bytes(path)
+
+    monkeypatch.setattr(Path, "read_bytes", read_existing)
+    report = ScanReport()
+    files = scan_directory(tmp_path, report=report)
+
+    assert [file.path for file in files] == ["readable.py"]
+    assert report.candidates == 2 and report.kept == 1
+    assert report.partial
 
 
 def test_report_counts_priority_cap_drops(tmp_path):

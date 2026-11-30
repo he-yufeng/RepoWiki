@@ -24,7 +24,7 @@ class ScanReport(BaseModel):
     A wiki built from a partial scan must say so instead of looking complete:
     the counts below drive the coverage note on the overview page."""
 
-    candidates: int = 0  # files that passed the name/ignore filters
+    candidates: int = 0  # files that passed the filters, excluding known empty regular files
     kept: int = 0  # files that made it into the context
     oversized: list[str] = Field(default_factory=list)  # first oversized paths
     oversized_count: int = 0
