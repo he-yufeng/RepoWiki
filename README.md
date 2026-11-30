@@ -127,6 +127,14 @@ repowiki check-imports . --from src/repowiki/core --to src/repowiki/server --for
 
 Each scope is a file or directory relative to the repository root. The check reports the exact importer and dependency paths, in sorted order. Reverse imports and chains through a third scope are not violations. A `1` means at least one direct import broke the rule; `2` means the scan was partial with no known violation, or the rule is invalid. Both scopes must match indexed files and must not overlap. A `0` means no violation in the completed scan, not that dynamic imports, ignored files or unresolved module aliases were checked.
 
+### Export the whole import graph
+
+```bash
+repowiki graph . --format json
+```
+
+`graph` exports every indexed file with its language and line count, plus every resolved import edge as an `{importer, dependency}` pair. Files and edges are sorted for byte-stable output, including files that have no imports. JSON also contains `root`; if coverage is partial, `partial_coverage` gives the reason. Text mode prints the same edges after a file/edge count. This is a read-only view of the local static scan, not a runtime or dynamic-import model, and it does not turn partial coverage into a command failure.
+
 ### Follow imports across Python subprojects
 
 For a Python monorepo, run `trace`, `impact`, or `diff` from the repository root rather than from one package. Source files in a subproject's `src/` directory can be linked to importers elsewhere in the repo when the scan also includes the subproject's `pyproject.toml`. For example, an import of `rules.scoring` can link to `packages/rules/src/rules/scoring.py` from `packages/runner/src/runner/dispatch.py`:

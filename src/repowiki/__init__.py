@@ -1,3 +1,3 @@
 """repowiki - generate comprehensive wiki documentation for any codebase."""
 
-__version__ = "0.13.1"
+__version__ = "0.14.0"

@@ -89,6 +89,17 @@ def check_installed_trace(wheel):
             boundary_command, cwd=work, env=env, capture_output=True, text=True, encoding="utf-8", check=True, timeout=20,
         )
         assert not checked.stderr and json.loads(checked.stdout)["violations"] == []
+        graph_result = subprocess.run(
+            [str(cli), "graph", str(repo), "--format", "json"],
+            cwd=work, env=env, capture_output=True, text=True, encoding="utf-8", check=True, timeout=20,
+        )
+        assert not graph_result.stderr
+        graph_payload = json.loads(graph_result.stdout)
+        assert graph_payload["edges"] == [
+            {"importer": entry, "dependency": middle},
+            {"importer": middle, "dependency": leaf},
+        ]
+        assert {row["path"] for row in graph_payload["files"]} >= {entry, middle, leaf}
         binary = repo / "binary.py"
         binary.write_bytes(b"\x00\x7f\x01" * 16)
         incomplete = subprocess.run(
@@ -113,7 +124,7 @@ def check_installed_trace(wheel):
     print(json.dumps({"traceExit": result.returncode, "impactExit": impact.returncode,
                       "acyclicCheckExit": acyclic.returncode, "cycleCheckExit": cyclic.returncode,
                       "importCheckExit": checked.returncode, "importViolationExit": violation.returncode,
-                      "importPartialExit": incomplete.returncode,
+                      "importPartialExit": incomplete.returncode, "graphExit": graph_result.returncode,
                       "version": repowiki.__version__, "wheelSha256": hashlib.sha256(wheel.read_bytes()).hexdigest(),
                       "packageRoot": str(package)}))
 

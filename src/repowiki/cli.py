@@ -123,6 +123,29 @@ def _scan_import_graph(repo: str):
     return graph, report
 
 
+@cli.command(name="graph")
+@click.argument("repo", type=click.Path(exists=True, file_okay=False))
+@click.option("--format", "fmt", type=click.Choice(["text", "json"]), default="text", show_default=True)
+def import_graph(repo: str, fmt: str):
+    """Export every indexed file and resolved import edge, without LLM calls."""
+    import json
+
+    graph, report = _scan_import_graph(repo)
+    snapshot = graph.import_snapshot()
+    if fmt == "json":
+        payload = {"root": repo, **snapshot}
+        if report.partial:
+            payload["partial_coverage"] = report.summary_line()
+        click.echo(json.dumps(payload, ensure_ascii=False))
+        return
+
+    files, edges = snapshot["files"], snapshot["edges"]
+    plural = "" if len(edges) == 1 else "s"
+    click.echo(f"{len(files)} files, {len(edges)} resolved import edge{plural}")
+    for edge in edges:
+        click.echo(f"  {edge['importer']} -> {edge['dependency']}")
+
+
 @cli.command(name="trace")
 @click.argument("repo", type=click.Path(exists=True, file_okay=False))
 @click.argument("source")
