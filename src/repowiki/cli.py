@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import os
-from pathlib import PurePosixPath, PureWindowsPath
+from pathlib import Path, PurePosixPath, PureWindowsPath
 
 import click
 from rich.console import Console
@@ -212,41 +212,109 @@ def _import_scope(value: str) -> str:
     return scope.as_posix()
 
 
+def _read_import_rules(path: str) -> list[tuple[str, str]]:
+    import json
+
+    try:
+        payload = json.loads(Path(path).read_text(encoding="utf-8"))
+    except (OSError, UnicodeError, json.JSONDecodeError) as exc:
+        raise click.UsageError(f"invalid rules file {path!r}: {exc}") from exc
+    if not isinstance(payload, list) or not payload:
+        raise click.UsageError("rules file must contain a non-empty JSON array")
+
+    rules = []
+    seen = set()
+    for index, item in enumerate(payload, 1):
+        if not isinstance(item, dict) or set(item) != {"from", "to"}:
+            raise click.UsageError(f"rule {index} must contain only 'from' and 'to'")
+        source, target = item["from"], item["to"]
+        if not isinstance(source, str) or not isinstance(target, str):
+            raise click.UsageError(f"rule {index} requires string 'from' and 'to' values")
+        source, target = _import_scope(source), _import_scope(target)
+        if (source, target) in seen:
+            raise click.UsageError(f"rule {index} duplicates {source!r} -> {target!r}")
+        seen.add((source, target))
+        rules.append((source, target))
+    return rules
+
+
 @cli.command(name="check-imports")
 @click.argument("repo", type=click.Path(exists=True, file_okay=False))
-@click.option("--from", "source", required=True, metavar="PATH", help="Repo-relative importer file or directory.")
-@click.option("--to", "target", required=True, metavar="PATH", help="Repo-relative dependency file or directory.")
+@click.option("--from", "source", metavar="PATH", help="Repo-relative importer file or directory.")
+@click.option("--to", "target", metavar="PATH", help="Repo-relative dependency file or directory.")
+@click.option("--rules", "rules_path", type=click.Path(exists=True, dir_okay=False), help="JSON array of from/to rules to check in one scan.")
 @click.option("--format", "fmt", type=click.Choice(["text", "json"]), default="text", show_default=True)
-def check_imports(repo: str, source: str, target: str, fmt: str):
-    """Reject direct imports from one path scope to another.
+def check_imports(repo: str, source: str | None, target: str | None, rules_path: str | None, fmt: str):
+    """Reject direct imports across path boundaries.
 
     Exits 1 when a violation is found, or 2 if the check is incomplete or invalid.
     """
     import json
 
-    source, target = _import_scope(source), _import_scope(target)
-    graph, report = _scan_import_graph(repo)
-    try:
-        violations = graph.direct_imports_between(source, target)
-    except ValueError as exc:
-        raise click.UsageError(str(exc)) from exc
+    if rules_path is not None:
+        if source is not None or target is not None:
+            raise click.UsageError("--rules and --from/--to are mutually exclusive")
+        rules = _read_import_rules(rules_path)
+    else:
+        if source is None or target is None:
+            raise click.UsageError("check-imports requires --from and --to unless --rules is used")
+        rules = [(_import_scope(source), _import_scope(target))]
 
+    graph, report = _scan_import_graph(repo)
+    results = []
+    for rule_source, rule_target in rules:
+        try:
+            violations = graph.direct_imports_between(rule_source, rule_target)
+        except ValueError as exc:
+            raise click.UsageError(str(exc)) from exc
+        results.append((rule_source, rule_target, violations))
+
+    if rules_path is None:
+        rule_source, rule_target, violations = results[0]
+        if fmt == "json":
+            payload = {
+                "from": rule_source, "to": rule_target,
+                "violations": [{"importer": importer, "dependency": dependency} for importer, dependency in violations],
+            }
+            if report.partial:
+                payload["partial_coverage"] = report.summary_line()
+            click.echo(json.dumps(payload, ensure_ascii=False))
+        elif violations:
+            click.echo(f"{len(violations)} direct import violation(s):")
+            for importer, dependency in violations:
+                click.echo(f"  {importer} -> {dependency}")
+        else:
+            click.echo(f"No direct imports from {rule_source} to {rule_target} found in the scanned graph.")
+        if violations:
+            click.get_current_context().exit(1)
+        if report.partial:
+            click.get_current_context().exit(2)
+        return
+
+    any_violations = any(violations for _, _, violations in results)
     if fmt == "json":
         payload = {
-            "from": source, "to": target,
-            "violations": [{"importer": importer, "dependency": dependency} for importer, dependency in violations],
+            "rules": [
+                {
+                    "from": rule_source, "to": rule_target,
+                    "violations": [{"importer": importer, "dependency": dependency} for importer, dependency in violations],
+                }
+                for rule_source, rule_target, violations in results
+            ],
         }
         if report.partial:
             payload["partial_coverage"] = report.summary_line()
         click.echo(json.dumps(payload, ensure_ascii=False))
-    elif violations:
-        click.echo(f"{len(violations)} direct import violation(s):")
-        for importer, dependency in violations:
-            click.echo(f"  {importer} -> {dependency}")
     else:
-        click.echo(f"No direct imports from {source} to {target} found in the scanned graph.")
+        for rule_source, rule_target, violations in results:
+            if violations:
+                click.echo(f"{rule_source} -> {rule_target}: {len(violations)} direct import violation(s)")
+                for importer, dependency in violations:
+                    click.echo(f"  {importer} -> {dependency}")
+            else:
+                click.echo(f"{rule_source} -> {rule_target}: no direct imports found")
 
-    if violations:
+    if any_violations:
         click.get_current_context().exit(1)
     if report.partial:
         click.get_current_context().exit(2)

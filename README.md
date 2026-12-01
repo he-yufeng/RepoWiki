@@ -127,6 +127,21 @@ repowiki check-imports . --from src/repowiki/core --to src/repowiki/server --for
 
 Each scope is a file or directory relative to the repository root. The check reports the exact importer and dependency paths, in sorted order. Reverse imports and chains through a third scope are not violations. A `1` means at least one direct import broke the rule; `2` means the scan was partial with no known violation, or the rule is invalid. Both scopes must match indexed files and must not overlap. A `0` means no violation in the completed scan, not that dynamic imports, ignored files or unresolved module aliases were checked.
 
+For several architecture boundaries, keep an ordered JSON array in a file and check all of them with one scan:
+
+```json
+[
+  {"from": "src/repowiki/core", "to": "src/repowiki/server"},
+  {"from": "src/repowiki/ingest", "to": "src/repowiki/server"}
+]
+```
+
+```bash
+repowiki check-imports . --rules architecture-rules.json --format json
+```
+
+The JSON result contains a `rules` array in the same order, each with its own `from`, `to` and `violations`. Invalid, empty or duplicate rules are rejected before scanning, and `--rules` cannot be combined with `--from` or `--to`. Any real violation exits `1`, even when coverage is partial; otherwise partial coverage exits `2`. The original two-option form and its output are unchanged.
+
 ### Export the whole import graph
 
 ```bash

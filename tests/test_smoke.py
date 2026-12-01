@@ -89,6 +89,23 @@ def check_installed_trace(wheel):
             boundary_command, cwd=work, env=env, capture_output=True, text=True, encoding="utf-8", check=True, timeout=20,
         )
         assert not checked.stderr and json.loads(checked.stdout)["violations"] == []
+        rules_file = Path(work) / "import-rules.json"
+        rules_file.write_text(json.dumps([
+            {"from": "packages/rules", "to": "packages/service"},
+            {"from": "packages/service/src/service", "to": "packages/rules/src/rules"},
+        ]), encoding="utf-8")
+        rules_result = subprocess.run(
+            [str(cli), "check-imports", str(repo), "--rules", str(rules_file), "--format", "json"],
+            cwd=work, env=env, capture_output=True, text=True, encoding="utf-8", check=False, timeout=20,
+        )
+        assert rules_result.returncode == 1 and not rules_result.stderr, rules_result
+        assert json.loads(rules_result.stdout)["rules"] == [
+            {"from": "packages/rules", "to": "packages/service", "violations": []},
+            {
+                "from": "packages/service/src/service", "to": "packages/rules/src/rules",
+                "violations": [{"importer": middle, "dependency": leaf}],
+            },
+        ]
         graph_result = subprocess.run(
             [str(cli), "graph", str(repo), "--format", "json"],
             cwd=work, env=env, capture_output=True, text=True, encoding="utf-8", check=True, timeout=20,
@@ -123,7 +140,8 @@ def check_installed_trace(wheel):
         ]}
     print(json.dumps({"traceExit": result.returncode, "impactExit": impact.returncode,
                       "acyclicCheckExit": acyclic.returncode, "cycleCheckExit": cyclic.returncode,
-                      "importCheckExit": checked.returncode, "importViolationExit": violation.returncode,
+                      "importCheckExit": checked.returncode, "importRulesExit": rules_result.returncode,
+                      "importViolationExit": violation.returncode,
                       "importPartialExit": incomplete.returncode, "graphExit": graph_result.returncode,
                       "version": repowiki.__version__, "wheelSha256": hashlib.sha256(wheel.read_bytes()).hexdigest(),
                       "packageRoot": str(package)}))
