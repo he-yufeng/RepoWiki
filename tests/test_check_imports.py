@@ -111,3 +111,111 @@ def test_check_imports_does_not_pass_on_partial_coverage(tmp_path, has_violation
     assert bool(payload["violations"]) == has_violation
     assert "binary" in payload["partial_coverage"]
     assert "Partial coverage:" in result.stderr
+
+
+def _check_rules(repo, rules, *options):
+    path = repo / "import-rules.json"
+    path.write_text(json.dumps(rules), encoding="utf-8")
+    return CliRunner().invoke(cli, ["check-imports", str(repo), "--rules", str(path), *options])
+
+
+def test_check_imports_rules_evaluate_all_boundaries_with_one_scan(tmp_path, monkeypatch):
+    repo = _repo(tmp_path, {
+        "src/domain/a.py": "from adapters.client import value\nfrom shared.policy import rule\n",
+        "src/adapters/client.py": "value = 1\n",
+        "src/shared/policy.py": "rule = 1\n",
+    })
+    from repowiki.cli import _scan_import_graph
+
+    calls = 0
+
+    def counted_scan(path):
+        nonlocal calls
+        calls += 1
+        return _scan_import_graph(path)
+
+    monkeypatch.setattr("repowiki.cli._scan_import_graph", counted_scan)
+    rules = [
+        {"from": "src/shared", "to": "src/adapters"},
+        {"from": "src/domain", "to": "src/adapters"},
+    ]
+    result = _check_rules(repo, rules, "--format", "json")
+    assert result.exit_code == 1, result.output
+    assert not result.stderr
+    assert json.loads(result.stdout) == {
+        "rules": [
+            {"from": "src/shared", "to": "src/adapters", "violations": []},
+            {
+                "from": "src/domain", "to": "src/adapters",
+                "violations": [{"importer": "src/domain/a.py", "dependency": "src/adapters/client.py"}],
+            },
+        ],
+    }
+    assert calls == 1
+
+    text = _check_rules(repo, rules)
+    assert text.exit_code == 1
+    assert "src/shared -> src/adapters" in text.stdout
+    assert "src/domain/a.py -> src/adapters/client.py" in text.stdout
+
+
+@pytest.mark.parametrize("rules", [
+    [],
+    [{"from": "src/domain"}],
+    [{"from": "src/domain", "to": "src/adapters", "unexpected": True}],
+    [
+        {"from": "src/domain", "to": "src/adapters"},
+        {"from": "src/domain/", "to": "src/adapters/"},
+    ],
+])
+def test_check_imports_rejects_invalid_rule_files_before_scanning(tmp_path, monkeypatch, rules):
+    repo = _repo(tmp_path, {"src/domain/a.py": "value = 1\n", "src/adapters/client.py": "value = 2\n"})
+    monkeypatch.setattr("repowiki.cli._scan_import_graph", lambda _: (_ for _ in ()).throw(AssertionError("must not scan")))
+    result = _check_rules(repo, rules, "--format", "json")
+    assert result.exit_code == 2 and not result.stdout, result.output
+
+
+def test_check_imports_rejects_rule_scope_errors_and_option_combinations(tmp_path):
+    repo = _repo(tmp_path, {"src/domain/a.py": "value = 1\n", "src/adapters/client.py": "value = 2\n"})
+    overlap = _check_rules(repo, [{"from": "src", "to": "src/domain"}], "--format", "json")
+    assert overlap.exit_code == 2 and "overlap" in overlap.stderr
+    missing = _check_rules(repo, [{"from": "src/missing", "to": "src/adapters"}], "--format", "json")
+    assert missing.exit_code == 2 and "matches no indexed files" in missing.stderr
+    combined = CliRunner().invoke(
+        cli,
+        ["check-imports", str(repo), "--from", "src/domain", "--to", "src/adapters", "--rules", str(repo / "import-rules.json")],
+    )
+    assert combined.exit_code == 2 and "mutually exclusive" in combined.stderr
+    old_form_missing = CliRunner().invoke(cli, ["check-imports", str(repo)])
+    assert old_form_missing.exit_code == 2 and "requires --from and --to" in old_form_missing.stderr
+
+
+def test_check_imports_rules_partial_coverage_does_not_hide_violations(tmp_path):
+    repo = _repo(tmp_path, {
+        "src/domain/a.py": "from adapters.client import value\n",
+        "src/adapters/client.py": "value = 2\n",
+        "src/shared/policy.py": "rule = 1\n",
+    })
+    (repo / "src/domain/binary.py").write_bytes(b"\x00\x7f\x01" * 16)
+    result = _check_rules(
+        repo,
+        [
+            {"from": "src/shared", "to": "src/adapters"},
+            {"from": "src/domain", "to": "src/adapters"},
+        ],
+        "--format", "json",
+    )
+    assert result.exit_code == 1, result.output
+    payload = json.loads(result.stdout)
+    assert payload["rules"][0]["violations"] == []
+    assert payload["rules"][1]["violations"] == [{"importer": "src/domain/a.py", "dependency": "src/adapters/client.py"}]
+    assert "binary" in payload["partial_coverage"]
+
+
+def test_check_imports_rejects_malformed_rules_json(tmp_path):
+    repo = _repo(tmp_path, {"src/domain/a.py": "value = 1\n", "src/adapters/client.py": "value = 2\n"})
+    path = repo / "broken.json"
+    path.write_text("{not-json", encoding="utf-8")
+    result = CliRunner().invoke(cli, ["check-imports", str(repo), "--rules", str(path), "--format", "json"])
+    assert result.exit_code == 2 and not result.stdout
+    assert "invalid rules file" in result.stderr

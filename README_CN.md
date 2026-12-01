@@ -127,6 +127,21 @@ repowiki check-imports . --from src/repowiki/core --to src/repowiki/server --for
 
 两侧都用相对仓库根目录的文件或目录。报告按路径排序，指出哪个文件导入了哪个文件；反向导入和经过第三方模块的间接依赖不算违规。发现直接违规退出 `1`；扫描不全且尚未发现违规，或规则参数无效，退出 `2`。两侧都必须匹配到已索引文件，也不能重叠。退出 `0` 只说明这次完整扫描中没有发现违规，不涵盖动态导入、忽略文件或无法解析的模块别名。
 
+有多条架构边界时，把它们按顺序写进一个 JSON 数组，一次扫描全部检查：
+
+```json
+[
+  {"from": "src/repowiki/core", "to": "src/repowiki/server"},
+  {"from": "src/repowiki/ingest", "to": "src/repowiki/server"}
+]
+```
+
+```bash
+repowiki check-imports . --rules architecture-rules.json --format json
+```
+
+JSON 结果里的 `rules` 保持输入顺序，每项都有独立的 `from`、`to` 和 `violations`。空规则、重复规则或非法字段会在扫描前拒绝，`--rules` 不能与 `--from`、`--to` 混用。只要发现真实违规就退出 `1`，即使扫描不完整；没有其他违规但扫描不完整时退出 `2`。原来的双参数形式和输出保持不变。
+
 ### 导出完整导入图
 
 ```bash
