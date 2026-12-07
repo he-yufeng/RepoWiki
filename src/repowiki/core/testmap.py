@@ -70,7 +70,7 @@ class TestMap:
 
     @property
     def test_file_count(self) -> int:
-        return len(self.by_test) + len(self.unreferencing_tests)
+        return len(self.by_test)
 
     @property
     def reached_source_count(self) -> int:

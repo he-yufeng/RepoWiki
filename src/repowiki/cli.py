@@ -146,6 +146,89 @@ def import_graph(repo: str, fmt: str):
         click.echo(f"  {edge['importer']} -> {edge['dependency']}")
 
 
+@cli.command(name="testmap")
+@click.argument("repo", type=click.Path(exists=True, file_okay=False))
+@click.option(
+    "--format",
+    "fmt",
+    type=click.Choice(["text", "json"]),
+    default="text",
+    show_default=True,
+)
+@click.option(
+    "--check",
+    is_flag=True,
+    help="Exit 1 for known gaps, or 2 for partial coverage with no gaps.",
+)
+def test_map_report(repo: str, fmt: str, check: bool):
+    """Map test imports to source files and report the two kinds of gaps."""
+    import json
+
+    from repowiki.core.models import ProjectContext, ScanReport
+    from repowiki.core.scanner import scan_directory
+    from repowiki.core.testmap import build_test_map
+
+    report = ScanReport()
+    files = scan_directory(repo, report=report)
+    test_map = build_test_map(ProjectContext(name=repo, root=repo, files=files))
+    if report.partial:
+        click.echo(f"Partial coverage: {report.summary_line()}", err=True)
+
+    sources = [
+        {
+            "path": source.replace(os.sep, "/"),
+            "tests": [
+                {"path": ref.test.replace(os.sep, "/"), "symbols": sorted(ref.symbols)}
+                for ref in sorted(
+                    test_map.by_source[source], key=lambda item: item.test
+                )
+            ],
+        }
+        for source in sorted(test_map.by_source)
+    ]
+    untested_sources = [path.replace(os.sep, "/") for path in test_map.untested_sources]
+    unreferencing_tests = [
+        path.replace(os.sep, "/") for path in test_map.unreferencing_tests
+    ]
+    counts = {
+        "test_files": test_map.test_file_count,
+        "reached_sources": test_map.reached_source_count,
+        "untested_sources": len(test_map.untested_sources),
+        "unreferencing_tests": len(test_map.unreferencing_tests),
+    }
+    if fmt == "json":
+        payload = {
+            "root": repo,
+            "sources": sources,
+            "untested_sources": untested_sources,
+            "unreferencing_tests": unreferencing_tests,
+            "counts": counts,
+        }
+        if report.partial:
+            payload["partial_coverage"] = report.summary_line()
+        click.echo(json.dumps(payload, ensure_ascii=False))
+    else:
+        click.echo(f"{len(sources)} source file(s) with direct test imports")
+        for source in sources:
+            click.echo(source["path"])
+            for test in source["tests"]:
+                symbols = ", ".join(test["symbols"])
+                click.echo(f"  {test['path']}" + (f" ({symbols})" if symbols else ""))
+        click.echo(f"No test imports: {len(untested_sources)} source file(s)")
+        for path in untested_sources:
+            click.echo(f"  {path}")
+        click.echo(f"Tests with no product imports: {len(unreferencing_tests)}")
+        for path in unreferencing_tests:
+            click.echo(f"  {path}")
+        click.echo("Static import reach only, not a coverage claim.")
+
+    has_gaps = bool(test_map.untested_sources or test_map.unreferencing_tests)
+    if check and has_gaps:
+        click.get_current_context().exit(1)
+    if check and report.partial:
+        click.get_current_context().exit(2)
+
+
 @cli.command(name="trace")
 @click.argument("repo", type=click.Path(exists=True, file_okay=False))
 @click.argument("source")
