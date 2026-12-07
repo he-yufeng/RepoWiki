@@ -117,6 +117,23 @@ def check_installed_trace(wheel):
             {"importer": middle, "dependency": leaf},
         ]
         assert {row["path"] for row in graph_payload["files"]} >= {entry, middle, leaf}
+        testmap_result = subprocess.run(
+            [str(cli), "testmap", str(repo), "--check", "--format", "json"],
+            cwd=work,
+            env=env,
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            check=False,
+            timeout=20,
+        )
+        assert testmap_result.returncode == 1 and not testmap_result.stderr, (
+            testmap_result
+        )
+        testmap_payload = json.loads(testmap_result.stdout)
+        assert testmap_payload["sources"] == []
+        assert set(testmap_payload["untested_sources"]) >= {entry, middle, leaf}
+        assert testmap_payload["counts"]["test_files"] == 0
         binary = repo / "binary.py"
         binary.write_bytes(b"\x00\x7f\x01" * 16)
         incomplete = subprocess.run(
@@ -143,6 +160,7 @@ def check_installed_trace(wheel):
                       "importCheckExit": checked.returncode, "importRulesExit": rules_result.returncode,
                       "importViolationExit": violation.returncode,
                       "importPartialExit": incomplete.returncode, "graphExit": graph_result.returncode,
+                      "testmapExit": testmap_result.returncode,
                       "version": repowiki.__version__, "wheelSha256": hashlib.sha256(wheel.read_bytes()).hexdigest(),
                       "packageRoot": str(package)}))
 

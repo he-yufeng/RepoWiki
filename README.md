@@ -62,7 +62,7 @@ RepoWiki respects `.gitignore` and `.repowikiignore` during scans. It also skips
 - **Structured wiki** — project overview, per-module docs, auto-detected architecture with Mermaid diagrams, and a PageRank "start here" reading path.
 - **Cross-linked pages**: a backticked symbol or file path that matches another wiki page becomes a link to it, as a relative `.md` link in Markdown and as in-page navigation in the HTML export. Fenced code blocks stay untouched, and a name defined on several pages links to the first one.
 - **Symbol index**: a global index page collects every key symbol the analysis documents, grouped by kind and then by module, with each entry linking back to the module page that owns it. A project with no documented symbols skips the page.
-- **Test map**: a page that lists, for each source file, the test files that import it and the names they pull from it, plus the source files no test imports and the test files that reach no product code at all. Deterministic, like the call and data-flow views: "untested" here means "nothing imports it from a test", which is where to look, not a coverage claim.
+- **Test map**: a page that lists, for each source file, the test files that import it and the names they pull from it, plus the source files no test imports and the test files that reach no product code at all. `repowiki testmap` exposes the same analysis in text or JSON, with `--check` exit codes for CI. Deterministic, like the call and data-flow views: "untested" here means "nothing imports it from a test", which is where to look, not a coverage claim.
 - **Knowledge cards**: a cards page distills every module to one card: purpose, file count, the symbols and concepts it exposes, its internal links, the entry file to open first, and, when the repo has usable git history, the files with the most commits. It is the fastest way to pick a starting point before reading anything longer.
 - **Incremental re-runs**: the output directory keeps a `.repowiki-state.json` mapping each page to the inputs that generated it, so re-scanning only regenerates pages whose source changed and deletes pages of removed modules. JSON and HTML exports skip the write entirely when nothing changed. Pass `--full` to force a full rebuild. Unchanged pages also skip the LLM call itself: analysis results sit in a content-keyed SQLite cache (`~/.repowiki/cache.db`), so a re-scan after a small edit costs no API calls for untouched modules. To auto-refresh on commit, trigger a scan from `.git/hooks/post-commit` (`repowiki scan . --site -o docs/wiki &`) or from CI on push — the caches make that cheap, so no watcher daemon is needed.
 - **Review order for a diff** — `repowiki diff . main...HEAD` ranks a change's files by real importance (repo-wide PageRank plus each file's blast radius: how many files import it), so a reviewer starts where the change actually matters. Deleted files sort last but stay listed; `--format json` hands the same review order to an agent.
@@ -149,6 +149,17 @@ repowiki graph . --format json
 ```
 
 `graph` exports every indexed file with its language and line count, plus every resolved import edge as an `{importer, dependency}` pair. Files and edges are sorted for byte-stable output, including files that have no imports. JSON also contains `root`; if coverage is partial, `partial_coverage` gives the reason. Text mode prints the same edges after a file/edge count. This is a read-only view of the local static scan, not a runtime or dynamic-import model, and it does not turn partial coverage into a command failure.
+
+### Inspect test imports from the terminal
+
+```bash
+repowiki testmap . --format json
+repowiki testmap . --check
+```
+
+`testmap` uses the same deterministic Test Map analysis as the wiki, with no model calls. JSON lists each source file's importing tests and imported symbols, plus source files with no test imports and test files that reach no product code. Text mode prints the same relationships and counts. Test files and symbols are sorted for byte-stable output.
+
+With `--check`, known gaps exit `1`; partial coverage with no known gaps exits `2`; a complete scan with no known gaps exits `0`. Viewing the report without `--check` succeeds even when gaps exist. “No test imports” describes only this static import map, not test execution or code coverage.
 
 ### Follow imports across Python subprojects
 
