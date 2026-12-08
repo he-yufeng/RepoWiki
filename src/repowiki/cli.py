@@ -306,6 +306,56 @@ def static_callers(repo: str, symbol: str, fmt: str):
             click.echo(f"  {caller}")
 
 
+@cli.command(name="symbols")
+@click.argument("repo", type=click.Path(exists=True, file_okay=False))
+@click.argument("query")
+@click.option("--kind", type=click.Choice(["class", "function", "method"]), default=None)
+@click.option("--limit", default=50, type=click.IntRange(1, 200), show_default=True)
+@click.option(
+    "--format", "fmt", type=click.Choice(["text", "json"]), default="text", show_default=True
+)
+def symbol_search(repo: str, query: str, kind: str | None, limit: int, fmt: str):
+    """Search Python definitions and signatures without making LLM calls."""
+    import json
+
+    from repowiki.core.models import ScanReport
+    from repowiki.core.scanner import scan_directory
+    from repowiki.core.symbols import collect_symbols
+
+    if not query.strip():
+        raise click.UsageError("QUERY must not be empty")
+    report = ScanReport()
+    files = scan_directory(repo, report=report)
+    matches, errors = collect_symbols(files, query=query, kind=kind)
+    shown = matches[:limit]
+    if report.partial:
+        click.echo(f"Partial coverage: {report.summary_line()}", err=True)
+    for error in errors:
+        click.echo(f"Symbol parse skipped {error['path']}: {error['error']}", err=True)
+
+    if fmt == "json":
+        payload = {
+            "root": repo,
+            "query": query,
+            "total": len(matches),
+            "count": len(shown),
+            "truncated": len(shown) < len(matches),
+            "symbols": shown,
+        }
+        if errors:
+            payload["errors"] = errors
+        if report.partial:
+            payload["partial_coverage"] = report.summary_line()
+        click.echo(json.dumps(payload, ensure_ascii=False))
+        return
+
+    click.echo(f"{len(matches)} symbol(s) matching {query!r}")
+    for row in shown:
+        click.echo(f"{row['path']}:{row['line']}  {row['signature']}")
+    if len(shown) < len(matches):
+        click.echo(f"... {len(matches) - len(shown)} more; raise --limit to see them")
+
+
 @cli.command(name="cycles")
 @click.argument("repo", type=click.Path(exists=True, file_okay=False))
 @click.option("--format", "fmt", type=click.Choice(["text", "json"]), default="text", show_default=True)
