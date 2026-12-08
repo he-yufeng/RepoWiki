@@ -36,7 +36,14 @@ def check_installed_trace(wheel):
     assert repowiki.__version__ == version("repowiki")
     assert (package / "server/static/index.html").is_file()
     with ZipFile(wheel) as archive:
-        for source in ("cli.py", "core/graph.py", "core/callgraph.py", "core/testmap.py", "core/dataflow.py"):
+        for source in (
+            "cli.py",
+            "core/graph.py",
+            "core/callgraph.py",
+            "core/testmap.py",
+            "core/dataflow.py",
+            "core/symbols.py",
+        ):
             assert (package / source).read_bytes() == archive.read(f"repowiki/{source}")
     cli = Path(sysconfig.get_path("scripts")) / ("repowiki.exe" if os.name == "nt" else "repowiki")
     with TemporaryDirectory(prefix="repowiki-wheel-trace-") as work:
@@ -125,6 +132,30 @@ def check_installed_trace(wheel):
         assert json.loads(callers_result.stdout) == {
             "symbol": f"{leaf}:score", "callers": [f"{middle}:evaluate"],
         }
+        symbols_result = subprocess.run(
+            [str(cli), "symbols", str(repo), "score", "--format", "json"],
+            cwd=work,
+            env=env,
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            check=True,
+            timeout=20,
+        )
+        assert not symbols_result.stderr
+        symbols_payload = json.loads(symbols_result.stdout)
+        assert symbols_payload["total"] == symbols_payload["count"] == 1
+        assert symbols_payload["symbols"] == [
+            {
+                "path": leaf,
+                "name": "score",
+                "qualified_name": "score",
+                "kind": "function",
+                "signature": "def score()",
+                "line": 3,
+                "end_line": 4,
+            }
+        ]
         testmap_result = subprocess.run(
             [str(cli), "testmap", str(repo), "--check", "--format", "json"],
             cwd=work,
@@ -168,7 +199,7 @@ def check_installed_trace(wheel):
                       "importCheckExit": checked.returncode, "importRulesExit": rules_result.returncode,
                       "importViolationExit": violation.returncode,
                       "importPartialExit": incomplete.returncode, "graphExit": graph_result.returncode,
-                      "callersExit": callers_result.returncode,
+                      "callersExit": callers_result.returncode, "symbolsExit": symbols_result.returncode,
                       "testmapExit": testmap_result.returncode,
                       "version": repowiki.__version__, "wheelSha256": hashlib.sha256(wheel.read_bytes()).hexdigest(),
                       "packageRoot": str(package)}))
