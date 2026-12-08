@@ -49,8 +49,8 @@ def check_installed_trace(wheel):
             "packages/rules/pyproject.toml": '[project]\nname = "rules"\nversion = "1.0"\n',
             "packages/rules/src/rules/__init__.py": "",
             entry: "from .middle import value\n",
-            middle: "from rules.leaf import value\n",
-            leaf: "value = 1\n",
+            middle: "from rules.leaf import value, score\n\ndef evaluate():\n    return value + score()\n",
+            leaf: "value = 1\n\ndef score():\n    return 1\n",
         }
         for name, text in files.items():
             file = repo / name
@@ -117,6 +117,14 @@ def check_installed_trace(wheel):
             {"importer": middle, "dependency": leaf},
         ]
         assert {row["path"] for row in graph_payload["files"]} >= {entry, middle, leaf}
+        callers_result = subprocess.run(
+            [str(cli), "callers", str(repo), f"{leaf}:score", "--format", "json"],
+            cwd=work, env=env, capture_output=True, text=True, encoding="utf-8", check=True, timeout=20,
+        )
+        assert not callers_result.stderr
+        assert json.loads(callers_result.stdout) == {
+            "symbol": f"{leaf}:score", "callers": [f"{middle}:evaluate"],
+        }
         testmap_result = subprocess.run(
             [str(cli), "testmap", str(repo), "--check", "--format", "json"],
             cwd=work,
@@ -160,6 +168,7 @@ def check_installed_trace(wheel):
                       "importCheckExit": checked.returncode, "importRulesExit": rules_result.returncode,
                       "importViolationExit": violation.returncode,
                       "importPartialExit": incomplete.returncode, "graphExit": graph_result.returncode,
+                      "callersExit": callers_result.returncode,
                       "testmapExit": testmap_result.returncode,
                       "version": repowiki.__version__, "wheelSha256": hashlib.sha256(wheel.read_bytes()).hexdigest(),
                       "packageRoot": str(package)}))
