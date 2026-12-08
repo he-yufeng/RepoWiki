@@ -63,6 +63,7 @@ repowiki serve ./my-project   # 可选：启动时直接加载一个项目
 - **页面交叉链接**：页面里反引号包住的符号名或文件路径，如果正好对应另一个 wiki 页面，就会自动变成指向那一页的链接（Markdown 里是相对 .md 链接，HTML 导出里是页内跳转）。围栏代码块原样保留；同一个名字被多个页面定义时，链到第一个页面。
 - **全局符号索引**：索引页汇总分析记录的所有关键符号，先按类别（class、function 等）分组，组内再按模块归类，每个符号都链回所属模块页；没有记录符号的项目不生成该页。
 - **测试地图**：一页列出每个源码文件被哪些测试文件 import、测试从它那里拿了哪些名字，同时点名没有任何测试 import 的源码文件、以及没有碰到任何产品代码的测试文件。`repowiki testmap` 在终端提供同样的文本或 JSON 分析，`--check` 可给 CI 返回明确退出码。和调用图、数据流图一样是确定性产出：这里的「无测试」只表示「没有测试 import 它」，是「去哪找测试」的路标，不是覆盖率结论。
+- **静态调用方**：`repowiki callers` 直接回答哪些函数调用了某个 Python 符号，沿用调用图已有的同文件、`self.` 方法和显式 import 解析规则。裸函数名有歧义时要求补全路径和类名；CLI 查询使用完整图，不受 Mermaid 展示节点的裁剪预算影响。
 - **知识卡片**：卡片页把每个模块压成一张卡片：一句话用途、文件数、暴露的符号与关键概念、模块内链接、最先该打开的入口文件；仓库有可用 git 历史时，还会标出提交次数最多的改动热点文件。在长文档之前先翻一遍卡片，是挑入口最快的方式。
 - **增量重跑**：输出目录里的 `.repowiki-state.json` 记录每个页面由哪些输入生成，再次扫描只重新生成源码有变化的页面，并清理被删模块对应的页面；JSON 和 HTML 导出在内容没有变化时直接不写盘。加 `--full` 可强制全量重建。没变的页面连 LLM 调用都省掉：分析结果存在按内容寻址的 SQLite 缓存里（`~/.repowiki/cache.db`），小改之后重扫对没动的模块零 API 调用。想提交后自动刷新，在 `.git/hooks/post-commit` 里触发一次 `repowiki scan . --site -o docs/wiki &`，或在 CI 里 push 后跑一次——缓存保证了它足够便宜，不需要常驻监听进程。
 - **diff 的评审顺序** — `repowiki diff . main...HEAD` 把一个变更涉及的文件按真实重要性排序（仓库全局 PageRank，外加每个文件的爆炸半径：有多少文件 import 它），评审从真正要紧的地方开始读。被删文件排在最后但不会消失；`--format json` 把同一份评审顺序交给 agent。
@@ -97,6 +98,14 @@ repowiki trace . src/repowiki/core/graph.py src/repowiki/core/models.py --format
 ```
 
 `trace` 从起点沿着 import 指向的方向找一条到终点的最短链。两端都用相对仓库根目录的路径。它不调用模型，只看静态扫描能解析出来的导入关系。使用 `--format json` 时，两端都已索引但无链则返回 `path: null`、`hops: null`；任一端未被索引则报用法错误。扫描不完整的提示走 stderr，stdout 仍是合法 JSON。
+
+### 查询直接静态调用方
+
+```bash
+repowiki callers . src/repowiki/core/graph.py:shortest_import_path --format json
+```
+
+`callers` 查的是 Python 函数调用图，不是文件级 import 图。裸函数名有重复时，用 `文件.py:函数` 或 `文件.py:类.方法` 补全。JSON 返回解析后的 `symbol` 和稳定排序的 `callers` 数组；已索引但无人调用的符号返回空列表，未知符号和歧义名称报用法错误。分析覆盖同文件调用、`self.` 方法和显式 `from x import f`，不猜动态分派或任意属性调用。CLI 查询使用完整图，不受 Mermaid 展示裁剪预算影响。
 
 ### 查改动会牵涉哪些文件
 

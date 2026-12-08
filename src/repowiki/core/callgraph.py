@@ -66,8 +66,8 @@ def _explicit_imports(
     return out
 
 
-def build_call_edges(project: ProjectContext) -> dict[str, set[str]]:
-    """Return caller node id -> set of callee node ids for Python files."""
+def build_call_graph(project: ProjectContext, *, cap: bool = True) -> tuple[dict[str, set[str]], set[str]]:
+    """Return caller -> callee edges and every indexed definition node."""
     py_files = [f for f in project.files if f.language == "python" and (f.content or f.preview)]
     path_set = {f.path for f in project.files}
     py_src_index = _build_python_src_index(path_set)
@@ -141,6 +141,9 @@ def build_call_edges(project: ProjectContext) -> dict[str, set[str]]:
                 if target and target != d.node_id:
                     edges.setdefault(d.node_id, set()).add(target)
 
+    if not cap:
+        return edges, set(by_id)
+
     # cap by degree so the render stays a map, not a hairball
     degree: dict[str, int] = {}
     for src, dsts in edges.items():
@@ -158,7 +161,12 @@ def build_call_edges(project: ProjectContext) -> dict[str, set[str]]:
         budget -= len(pruned[src])
         if budget <= 0:
             break
-    return {s: ds for s, ds in pruned.items() if ds}
+    return {s: ds for s, ds in pruned.items() if ds}, set(by_id)
+
+
+def build_call_edges(project: ProjectContext, *, cap: bool = True) -> dict[str, set[str]]:
+    """Return caller node id -> set of callee node ids for Python files."""
+    return build_call_graph(project, cap=cap)[0]
 
 
 def _mermaid_id(node_id: str) -> str:

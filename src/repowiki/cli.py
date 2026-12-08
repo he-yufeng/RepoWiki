@@ -259,6 +259,53 @@ def trace_imports(repo: str, source: str, target: str, fmt: str):
         click.echo(" -> ".join(path))
 
 
+@cli.command(name="callers")
+@click.argument("repo", type=click.Path(exists=True, file_okay=False))
+@click.argument("symbol")
+@click.option("--format", "fmt", type=click.Choice(["text", "json"]), default="text", show_default=True)
+def static_callers(repo: str, symbol: str, fmt: str):
+    """List direct static callers of file.py:func or file.py:Class.method."""
+    import json
+
+    from repowiki.core.callgraph import build_call_graph
+    from repowiki.core.models import ProjectContext, ScanReport
+    from repowiki.core.scanner import scan_directory
+
+    report = ScanReport()
+    files = scan_directory(repo, report=report)
+    project = ProjectContext(name=repo, root=repo, files=files)
+    edges, nodes = build_call_graph(project, cap=False)
+    if report.partial:
+        click.echo(f"Partial coverage: {report.summary_line()}", err=True)
+
+    symbol = symbol.replace("\\", "/")
+    matches = [node for node in nodes if node == symbol]
+    if not matches and ":" not in symbol:
+        matches = [node for node in nodes if node.split(":", 1)[1] == symbol]
+        if not matches:
+            matches = [node for node in nodes if node.rsplit(".", 1)[-1] == symbol]
+    if not matches:
+        raise click.UsageError(f"Symbol not found in the scanned Python call graph: {symbol}")
+    if len(matches) > 1:
+        candidates = ", ".join(sorted(matches))
+        raise click.UsageError(f"Symbol is ambiguous; use a qualified node: {candidates}")
+    selected = matches[0]
+    callers = sorted(source for source, targets in edges.items() if selected in targets)
+
+    if fmt == "json":
+        payload = {"symbol": selected, "callers": callers}
+        if report.partial:
+            payload["partial_coverage"] = report.summary_line()
+        click.echo(json.dumps(payload, ensure_ascii=False))
+        return
+    if not callers:
+        click.echo(f"No static callers for {selected} in the scanned Python call graph.")
+    else:
+        click.echo(f"Direct static callers of {selected}:")
+        for caller in callers:
+            click.echo(f"  {caller}")
+
+
 @cli.command(name="cycles")
 @click.argument("repo", type=click.Path(exists=True, file_okay=False))
 @click.option("--format", "fmt", type=click.Choice(["text", "json"]), default="text", show_default=True)

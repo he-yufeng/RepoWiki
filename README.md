@@ -63,6 +63,7 @@ RepoWiki respects `.gitignore` and `.repowikiignore` during scans. It also skips
 - **Cross-linked pages**: a backticked symbol or file path that matches another wiki page becomes a link to it, as a relative `.md` link in Markdown and as in-page navigation in the HTML export. Fenced code blocks stay untouched, and a name defined on several pages links to the first one.
 - **Symbol index**: a global index page collects every key symbol the analysis documents, grouped by kind and then by module, with each entry linking back to the module page that owns it. A project with no documented symbols skips the page.
 - **Test map**: a page that lists, for each source file, the test files that import it and the names they pull from it, plus the source files no test imports and the test files that reach no product code at all. `repowiki testmap` exposes the same analysis in text or JSON, with `--check` exit codes for CI. Deterministic, like the call and data-flow views: "untested" here means "nothing imports it from a test", which is where to look, not a coverage claim.
+- **Static callers**: `repowiki callers` answers which functions directly call a Python symbol, using the same-file, `self.` method and explicit-import rules of the deterministic call graph. Ambiguous bare names must be qualified, and CLI queries see the complete graph rather than the Mermaid rendering budget.
 - **Knowledge cards**: a cards page distills every module to one card: purpose, file count, the symbols and concepts it exposes, its internal links, the entry file to open first, and, when the repo has usable git history, the files with the most commits. It is the fastest way to pick a starting point before reading anything longer.
 - **Incremental re-runs**: the output directory keeps a `.repowiki-state.json` mapping each page to the inputs that generated it, so re-scanning only regenerates pages whose source changed and deletes pages of removed modules. JSON and HTML exports skip the write entirely when nothing changed. Pass `--full` to force a full rebuild. Unchanged pages also skip the LLM call itself: analysis results sit in a content-keyed SQLite cache (`~/.repowiki/cache.db`), so a re-scan after a small edit costs no API calls for untouched modules. To auto-refresh on commit, trigger a scan from `.git/hooks/post-commit` (`repowiki scan . --site -o docs/wiki &`) or from CI on push — the caches make that cheap, so no watcher daemon is needed.
 - **Review order for a diff** — `repowiki diff . main...HEAD` ranks a change's files by real importance (repo-wide PageRank plus each file's blast radius: how many files import it), so a reviewer starts where the change actually matters. Deleted files sort last but stay listed; `--format json` hands the same review order to an agent.
@@ -97,6 +98,14 @@ repowiki trace . src/repowiki/core/graph.py src/repowiki/core/models.py --format
 ```
 
 `trace` follows imports from the source file to the target file and returns one shortest chain. Use paths relative to the repository root. It makes no LLM calls and sees only the imports the static scan resolves. With `--format json`, `path` and `hops` are `null` when both files are indexed but no chain is found. An unindexed endpoint is a usage error. If the scan is partial, the warning goes to stderr so stdout remains JSON.
+
+### Find direct static callers
+
+```bash
+repowiki callers . src/repowiki/core/graph.py:shortest_import_path --format json
+```
+
+`callers` uses the deterministic Python call graph rather than the file-level import graph. Pass `file.py:function` or `file.py:Class.method` when a bare name is defined more than once. JSON contains the resolved `symbol` and a sorted `callers` array. An indexed symbol with no callers returns an empty list; unknown symbols and ambiguous names are usage errors. The analysis covers same-file calls, `self.` methods and explicit `from x import f` calls, not dynamic dispatch or arbitrary attributes. CLI queries use the complete graph, not the capped Mermaid rendering.
 
 ### See what a file affects
 
