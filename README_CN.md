@@ -65,6 +65,7 @@ repowiki serve ./my-project   # 可选：启动时直接加载一个项目
 - **测试地图**：一页列出每个源码文件被哪些测试文件 import、测试从它那里拿了哪些名字，同时点名没有任何测试 import 的源码文件、以及没有碰到任何产品代码的测试文件。`repowiki testmap` 在终端提供同样的文本或 JSON 分析，`--check` 可给 CI 返回明确退出码。和调用图、数据流图一样是确定性产出：这里的「无测试」只表示「没有测试 import 它」，是「去哪找测试」的路标，不是覆盖率结论。
 - **静态调用方**：`repowiki callers` 直接回答哪些函数调用了某个 Python 符号，沿用调用图已有的同文件、`self.` 方法和显式 import 解析规则。裸函数名有歧义时要求补全路径和类名；CLI 查询使用完整图，不受 Mermaid 展示节点的裁剪预算影响。
 - **离线符号搜索**：`repowiki symbols` 按不区分大小写的名称子串查找 Python 类、函数和类方法，给出签名和精确源码行区间。可以按类型过滤、限制条数，JSON 同时给出命中总数和是否截断，全程不调用模型。
+- **相对导入检查**：`repowiki relative-imports` 找出本地模块目标不存在的显式 Python 相对导入，给出源码行和 CI 退出码。空模块和命名空间包都能识别，不执行被检查的仓库。
 - **知识卡片**：卡片页把每个模块压成一张卡片：一句话用途、文件数、暴露的符号与关键概念、模块内链接、最先该打开的入口文件；仓库有可用 git 历史时，还会标出提交次数最多的改动热点文件。在长文档之前先翻一遍卡片，是挑入口最快的方式。
 - **增量重跑**：输出目录里的 `.repowiki-state.json` 记录每个页面由哪些输入生成，再次扫描只重新生成源码有变化的页面，并清理被删模块对应的页面；JSON 和 HTML 导出在内容没有变化时直接不写盘。加 `--full` 可强制全量重建。没变的页面连 LLM 调用都省掉：分析结果存在按内容寻址的 SQLite 缓存里（`~/.repowiki/cache.db`），小改之后重扫对没动的模块零 API 调用。想提交后自动刷新，在 `.git/hooks/post-commit` 里触发一次 `repowiki scan . --site -o docs/wiki &`，或在 CI 里 push 后跑一次——缓存保证了它足够便宜，不需要常驻监听进程。
 - **diff 的评审顺序** — `repowiki diff . main...HEAD` 把一个变更涉及的文件按真实重要性排序（仓库全局 PageRank，外加每个文件的爆炸半径：有多少文件 import 它），评审从真正要紧的地方开始读。被删文件排在最后但不会消失；`--format json` 把同一份评审顺序交给 agent。
@@ -161,6 +162,16 @@ repowiki check-imports . --rules architecture-rules.json --format json
 
 JSON 结果里的 `rules` 保持输入顺序，每项都有独立的 `from`、`to` 和 `violations`。空规则、重复规则或非法字段会在扫描前拒绝，`--rules` 不能与 `--from`、`--to` 混用。只要发现真实违规就退出 `1`，即使扫描不完整；没有其他违规但扫描不完整时退出 `2`。原来的双参数形式和输出保持不变。
 
+### 找出断掉的相对导入
+
+```bash
+repowiki relative-imports . --check --format json
+```
+
+`relative-imports` 用标准 AST 解析 Python，覆盖函数内部和多行 import。对 `from .foo import bar`，检查的是 `foo` 模块目标；对 `from . import foo`，检查的是明确的 `foo` 子模块。已有的 Python 源码、类型存根、字节码、原生扩展文件、包初始化文件和可作为命名空间包的目录都算有效目标，空文件也算。目标路径只检查是否存在，不执行仓库代码。
+
+JSON 包含 `root`、实际检查目标数 `checked` 和 `unresolved` 数组，每项给出 `path`、`line`、`module`、`target`、`reason`。超出仓库范围的目标标为 `outside_repository`。无法解析的 Python 进入 `errors` 并写到 stderr。这个命令不检查导入的符号名、动态重导出、绝对导入或第三方包。使用 `--check` 时，发现已知断链退出 `1`；没有已知断链但扫描或解析不完整退出 `2`；完整分析未发现断链退出 `0`。只查看报告时不加 `--check`，有发现也正常退出。
+
 ### 导出完整导入图
 
 ```bash
@@ -222,6 +233,7 @@ RepoWiki/
 │   │   ├── scanner.py      # 文件扫描 + 语言识别
 │   │   ├── analyzer.py     # 多步 LLM 分析流水线
 │   │   ├── graph.py        # 依赖图 + PageRank
+│   │   ├── relative_imports.py # Python 相对导入检查
 │   │   ├── symbols.py      # 离线 Python 符号搜索
 │   │   ├── wiki_builder.py # Wiki 页面组装
 │   │   ├── rag.py          # 面向问答的 TF-IDF 检索

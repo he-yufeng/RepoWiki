@@ -24,7 +24,7 @@ _SKIP_EXTS = {
     ".png", ".jpg", ".jpeg", ".gif", ".bmp", ".ico", ".svg", ".webp",
     ".mp3", ".mp4", ".wav", ".avi", ".mov", ".mkv", ".flac",
     ".zip", ".tar", ".gz", ".bz2", ".7z", ".rar", ".xz",
-    ".exe", ".dll", ".so", ".dylib", ".bin", ".dat",
+    ".exe", ".dll", ".so", ".pyd", ".dylib", ".bin", ".dat",
     ".woff", ".woff2", ".ttf", ".eot", ".otf",
     ".pyc", ".pyo", ".class", ".o", ".obj",
     ".pdf", ".doc", ".docx", ".xls", ".xlsx", ".ppt", ".pptx",

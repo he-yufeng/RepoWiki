@@ -43,6 +43,7 @@ def check_installed_trace(wheel):
             "core/testmap.py",
             "core/dataflow.py",
             "core/symbols.py",
+            "core/relative_imports.py",
         ):
             assert (package / source).read_bytes() == archive.read(f"repowiki/{source}")
     cli = Path(sysconfig.get_path("scripts")) / ("repowiki.exe" if os.name == "nt" else "repowiki")
@@ -194,6 +195,27 @@ def check_installed_trace(wheel):
         assert json.loads(cyclic.stdout) == {"cycles": [
             {"files": [leaf, entry, middle], "witness": [leaf, entry, middle, leaf]},
         ]}
+        relative_command = [str(cli), "relative-imports", str(repo), "--check", "--format", "json"]
+        relative_clean = subprocess.run(
+            relative_command, cwd=work, env=env, capture_output=True, text=True, encoding="utf-8", check=True, timeout=20,
+        )
+        assert not relative_clean.stderr
+        assert json.loads(relative_clean.stdout) == {
+            "root": str(repo), "checked": 1, "unresolved": [],
+        }
+        with (repo / entry).open("a", encoding="utf-8") as handle:
+            handle.write("from .missing import value\n")
+        relative_broken = subprocess.run(
+            relative_command, cwd=work, env=env, capture_output=True, text=True, encoding="utf-8", check=False, timeout=20,
+        )
+        assert relative_broken.returncode == 1 and not relative_broken.stderr
+        assert json.loads(relative_broken.stdout) == {
+            "root": str(repo), "checked": 2,
+            "unresolved": [{
+                "path": entry, "line": 2, "module": ".missing",
+                "target": "packages/service/src/service/missing", "reason": "not_found",
+            }],
+        }
     print(json.dumps({"traceExit": result.returncode, "impactExit": impact.returncode,
                       "acyclicCheckExit": acyclic.returncode, "cycleCheckExit": cyclic.returncode,
                       "importCheckExit": checked.returncode, "importRulesExit": rules_result.returncode,
@@ -201,6 +223,7 @@ def check_installed_trace(wheel):
                       "importPartialExit": incomplete.returncode, "graphExit": graph_result.returncode,
                       "callersExit": callers_result.returncode, "symbolsExit": symbols_result.returncode,
                       "testmapExit": testmap_result.returncode,
+                      "relativeCleanExit": relative_clean.returncode, "relativeBrokenExit": relative_broken.returncode,
                       "version": repowiki.__version__, "wheelSha256": hashlib.sha256(wheel.read_bytes()).hexdigest(),
                       "packageRoot": str(package)}))
 

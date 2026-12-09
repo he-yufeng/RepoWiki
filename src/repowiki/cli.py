@@ -146,6 +146,58 @@ def import_graph(repo: str, fmt: str):
         click.echo(f"  {edge['importer']} -> {edge['dependency']}")
 
 
+@cli.command(name="relative-imports")
+@click.argument("repo", type=click.Path(exists=True, file_okay=False))
+@click.option("--format", "fmt", type=click.Choice(["text", "json"]), default="text", show_default=True)
+@click.option(
+    "--check",
+    is_flag=True,
+    help="Exit 1 for unresolved targets, or 2 for incomplete analysis with none found.",
+)
+def relative_imports(repo: str, fmt: str, check: bool):
+    """Find relative Python imports whose local module target is missing."""
+    import json
+
+    from repowiki.core.models import ScanReport
+    from repowiki.core.relative_imports import find_unresolved_relative_imports
+    from repowiki.core.scanner import scan_directory
+
+    report = ScanReport()
+    files = scan_directory(repo, report=report)
+    checked, unresolved, errors = find_unresolved_relative_imports(repo, files)
+    if report.partial:
+        click.echo(f"Partial coverage: {report.summary_line()}", err=True)
+    for error in errors:
+        click.echo(
+            f"Relative import parse skipped {error['path']}:{error['line']}: {error['error']}",
+            err=True,
+        )
+
+    partial = []
+    if report.partial:
+        partial.append(report.summary_line())
+    if errors:
+        partial.append(f"{len(errors)} Python file(s) could not be parsed")
+    if fmt == "json":
+        payload = {"root": repo, "checked": checked, "unresolved": unresolved}
+        if errors:
+            payload["errors"] = errors
+        if partial:
+            payload["partial_coverage"] = "; ".join(partial)
+        click.echo(json.dumps(payload, ensure_ascii=False))
+    elif unresolved:
+        click.echo(f"{len(unresolved)} unresolved relative import target(s) in {checked} checked:")
+        for item in unresolved:
+            click.echo(f"  {item['path']}:{item['line']}  {item['module']} -> {item['target']}")
+    else:
+        click.echo(f"No unresolved relative imports in {checked} checked target(s).")
+
+    if check and unresolved:
+        click.get_current_context().exit(1)
+    if check and partial:
+        click.get_current_context().exit(2)
+
+
 @cli.command(name="testmap")
 @click.argument("repo", type=click.Path(exists=True, file_okay=False))
 @click.option(

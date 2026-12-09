@@ -65,6 +65,7 @@ RepoWiki respects `.gitignore` and `.repowikiignore` during scans. It also skips
 - **Test map**: a page that lists, for each source file, the test files that import it and the names they pull from it, plus the source files no test imports and the test files that reach no product code at all. `repowiki testmap` exposes the same analysis in text or JSON, with `--check` exit codes for CI. Deterministic, like the call and data-flow views: "untested" here means "nothing imports it from a test", which is where to look, not a coverage claim.
 - **Static callers**: `repowiki callers` answers which functions directly call a Python symbol, using the same-file, `self.` method and explicit-import rules of the deterministic call graph. Ambiguous bare names must be qualified, and CLI queries see the complete graph rather than the Mermaid rendering budget.
 - **Offline symbol search**: `repowiki symbols` finds Python classes, functions and class methods by a case-insensitive name substring, with signatures and exact source line ranges. Filter by kind or cap the result count; JSON includes the total and whether it was truncated. No LLM calls.
+- **Relative import check**: `repowiki relative-imports` finds explicit Python relative imports whose local module target is missing, with source lines and CI exit codes. It accepts empty modules and namespace packages without executing the repository.
 - **Knowledge cards**: a cards page distills every module to one card: purpose, file count, the symbols and concepts it exposes, its internal links, the entry file to open first, and, when the repo has usable git history, the files with the most commits. It is the fastest way to pick a starting point before reading anything longer.
 - **Incremental re-runs**: the output directory keeps a `.repowiki-state.json` mapping each page to the inputs that generated it, so re-scanning only regenerates pages whose source changed and deletes pages of removed modules. JSON and HTML exports skip the write entirely when nothing changed. Pass `--full` to force a full rebuild. Unchanged pages also skip the LLM call itself: analysis results sit in a content-keyed SQLite cache (`~/.repowiki/cache.db`), so a re-scan after a small edit costs no API calls for untouched modules. To auto-refresh on commit, trigger a scan from `.git/hooks/post-commit` (`repowiki scan . --site -o docs/wiki &`) or from CI on push — the caches make that cheap, so no watcher daemon is needed.
 - **Review order for a diff** — `repowiki diff . main...HEAD` ranks a change's files by real importance (repo-wide PageRank plus each file's blast radius: how many files import it), so a reviewer starts where the change actually matters. Deleted files sort last but stay listed; `--format json` hands the same review order to an agent.
@@ -161,6 +162,16 @@ repowiki check-imports . --rules architecture-rules.json --format json
 
 The JSON result contains a `rules` array in the same order, each with its own `from`, `to` and `violations`. Invalid, empty or duplicate rules are rejected before scanning, and `--rules` cannot be combined with `--from` or `--to`. Any real violation exits `1`, even when coverage is partial; otherwise partial coverage exits `2`. The original two-option form and its output are unchanged.
 
+### Find broken relative imports
+
+```bash
+repowiki relative-imports . --check --format json
+```
+
+`relative-imports` parses Python with the standard AST, including imports inside functions and multiline statements. For `from .foo import bar`, it checks the `foo` module target. For `from . import foo`, it checks the explicit `foo` submodule. Existing Python source, stub, bytecode or native-extension files, package initializers and directories that can act as namespace packages all count as targets, including empty files. Target paths are only inspected for existence; no repository code is executed.
+
+JSON contains `root`, the number of `checked` targets and an `unresolved` array with `path`, `line`, `module`, `target` and `reason`. A target outside the repository is reported as `outside_repository`. Invalid Python appears in `errors` and on stderr. This check does not validate imported symbol names, dynamic re-exports, absolute imports or third-party packages. With `--check`, known unresolved targets exit `1`; otherwise incomplete scanning or parsing exits `2`; a complete analysis with no known unresolved target exits `0`. Viewing the report without `--check` succeeds even when findings exist.
+
 ### Export the whole import graph
 
 ```bash
@@ -222,6 +233,7 @@ RepoWiki/
 │   │   ├── scanner.py      # File scanning with language detection
 │   │   ├── analyzer.py     # Multi-step LLM analysis pipeline
 │   │   ├── graph.py        # Dependency graph + PageRank
+│   │   ├── relative_imports.py # Relative Python import checks
 │   │   ├── symbols.py      # Offline Python symbol search
 │   │   ├── wiki_builder.py # Wiki page assembly
 │   │   ├── rag.py          # TF-IDF retrieval for Q&A
