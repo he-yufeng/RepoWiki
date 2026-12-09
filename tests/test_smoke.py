@@ -133,6 +133,21 @@ def check_installed_trace(wheel):
         assert json.loads(callers_result.stdout) == {
             "symbol": f"{leaf}:score", "callers": [f"{middle}:evaluate"],
         }
+        callpath_result = subprocess.run(
+            [str(cli), "callpath", str(repo), f"{middle}:evaluate", f"{leaf}:score", "--format", "json"],
+            cwd=work, env=env, capture_output=True, text=True, encoding="utf-8", check=True, timeout=20,
+        )
+        assert not callpath_result.stderr
+        assert json.loads(callpath_result.stdout) == {
+            "source": f"{middle}:evaluate", "target": f"{leaf}:score",
+            "path": [f"{middle}:evaluate", f"{leaf}:score"], "hops": 1,
+        }
+        no_route = subprocess.run(
+            [str(cli), "callpath", str(repo), f"{leaf}:score", f"{middle}:evaluate", "--format", "json"],
+            cwd=work, env=env, capture_output=True, text=True, encoding="utf-8", check=True, timeout=20,
+        )
+        assert not no_route.stderr
+        assert json.loads(no_route.stdout)["path"] is None
         symbols_result = subprocess.run(
             [str(cli), "symbols", str(repo), "score", "--format", "json"],
             cwd=work,
@@ -221,7 +236,8 @@ def check_installed_trace(wheel):
                       "importCheckExit": checked.returncode, "importRulesExit": rules_result.returncode,
                       "importViolationExit": violation.returncode,
                       "importPartialExit": incomplete.returncode, "graphExit": graph_result.returncode,
-                      "callersExit": callers_result.returncode, "symbolsExit": symbols_result.returncode,
+                      "callersExit": callers_result.returncode, "callpathExit": callpath_result.returncode,
+                      "callpathNoRouteExit": no_route.returncode, "symbolsExit": symbols_result.returncode,
                       "testmapExit": testmap_result.returncode,
                       "relativeCleanExit": relative_clean.returncode, "relativeBrokenExit": relative_broken.returncode,
                       "version": repowiki.__version__, "wheelSha256": hashlib.sha256(wheel.read_bytes()).hexdigest(),
