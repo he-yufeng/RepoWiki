@@ -65,11 +65,13 @@ def test_relative_imports_accepts_parent_empty_and_namespace_targets(tmp_path):
             "from . import sibling\n"
             "from ..services.users import *\n"
             "from .. import native_module\n"
+            "from .. import windows_native_module\n"
             "from .. import legacy_module\n"
         ),
         "src/app/api/sibling.py": "",
         "src/app/empty_module.py": "",
         "src/app/native_module.so": b"\x00\x7f\x01",
+        "src/app/windows_native_module.pyd": b"\x00\x7f\x01",
         "src/app/legacy_module.pyc": b"\x00\x7f\x01",
         "src/app/services/__init__.py": "",
         "src/app/services/users.py": "def get_user(): ...\n",
@@ -83,7 +85,7 @@ def test_relative_imports_accepts_parent_empty_and_namespace_targets(tmp_path):
     assert result.exit_code == 0, result.output + result.stderr
     assert result.stderr == ""
     assert json.loads(result.stdout) == {
-        "root": str(repo), "checked": 8, "unresolved": [],
+        "root": str(repo), "checked": 9, "unresolved": [],
     }
 
 

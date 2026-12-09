@@ -9,7 +9,10 @@ from pathlib import Path, PurePosixPath
 
 from repowiki.core.models import FileInfo
 
-_MODULE_SUFFIXES = (*SOURCE_SUFFIXES, ".pyi", *BYTECODE_SUFFIXES, *EXTENSION_SUFFIXES)
+_MODULE_SUFFIXES = (
+    *SOURCE_SUFFIXES, ".pyi", *BYTECODE_SUFFIXES, *EXTENSION_SUFFIXES,
+    ".so", ".pyd", ".dll", ".dylib",
+)
 
 
 def _relative_target(source: str, module: str) -> tuple[str, bool]:
