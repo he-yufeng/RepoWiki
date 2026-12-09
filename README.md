@@ -64,6 +64,7 @@ RepoWiki respects `.gitignore` and `.repowikiignore` during scans. It also skips
 - **Symbol index**: a global index page collects every key symbol the analysis documents, grouped by kind and then by module, with each entry linking back to the module page that owns it. A project with no documented symbols skips the page.
 - **Test map**: a page that lists, for each source file, the test files that import it and the names they pull from it, plus the source files no test imports and the test files that reach no product code at all. `repowiki testmap` exposes the same analysis in text or JSON, with `--check` exit codes for CI. Deterministic, like the call and data-flow views: "untested" here means "nothing imports it from a test", which is where to look, not a coverage claim.
 - **Static callers**: `repowiki callers` answers which functions directly call a Python symbol, using the same-file, `self.` method and explicit-import rules of the deterministic call graph. Ambiguous bare names must be qualified, and CLI queries see the complete graph rather than the Mermaid rendering budget.
+- **Static call path**: `repowiki callpath` follows that same call graph from one function to another and prints one stable shortest route. Indexed definitions with no route return `null` instead of an error, so an honest "no path" is distinguishable from an unknown symbol. It reports scanner-resolved calls, not runtime dispatch.
 - **Offline symbol search**: `repowiki symbols` finds Python classes, functions and class methods by a case-insensitive name substring, with signatures and exact source line ranges. Filter by kind or cap the result count; JSON includes the total and whether it was truncated. No LLM calls.
 - **Relative import check**: `repowiki relative-imports` finds explicit Python relative imports whose local module target is missing, with source lines and CI exit codes. It accepts empty modules and namespace packages without executing the repository.
 - **Knowledge cards**: a cards page distills every module to one card: purpose, file count, the symbols and concepts it exposes, its internal links, the entry file to open first, and, when the repo has usable git history, the files with the most commits. It is the fastest way to pick a starting point before reading anything longer.
@@ -108,6 +109,14 @@ repowiki callers . src/repowiki/core/graph.py:shortest_import_path --format json
 ```
 
 `callers` uses the deterministic Python call graph rather than the file-level import graph. Pass `file.py:function` or `file.py:Class.method` when a bare name is defined more than once. JSON contains the resolved `symbol` and a sorted `callers` array. An indexed symbol with no callers returns an empty list; unknown symbols and ambiguous names are usage errors. The analysis covers same-file calls, `self.` methods and explicit `from x import f` calls, not dynamic dispatch or arbitrary attributes. CLI queries use the complete graph, not the capped Mermaid rendering.
+
+### Trace a static call path
+
+```bash
+repowiki callpath . src/repowiki/core/callgraph.py:build_call_edges src/repowiki/core/callgraph.py:_collect_defs --format json
+```
+
+`callpath` answers how one function reaches another through calls, where `trace` only follows file imports. It resolves both endpoints with the same rules as `callers` and returns one deterministic shortest route, so a loop or a longer lexicographically earlier branch cannot take over the answer. JSON contains `source`, `target`, `path` and `hops`; a function reaching itself is a single-node path with `0` hops, and an indexed pair with no route returns `null` for both fields. Unknown or ambiguous endpoints are usage errors that name the side to fix. The result describes edges found by the static scanner, not runtime dispatch or execution reachability, and partial scans still warn on stderr so stdout stays JSON.
 
 ### Search Python symbols
 

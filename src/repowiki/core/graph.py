@@ -80,7 +80,7 @@ class DependencyGraph:
         for endpoint in (source, target):
             if endpoint not in self.graph:
                 raise ValueError(f"{endpoint!r} is not indexed")
-        return _shortest_path(self.graph, source, target)
+        return shortest_path(self.graph, source, target)
 
     def impact_of(self, path: str, max_depth: int | None = None) -> list[tuple[str, int]]:
         """Return files that import path, transitively, nearest first."""
@@ -218,13 +218,13 @@ class DependencyGraph:
             graph = self.graph.subgraph(members)
             start = members[0]
             neighbor = min(node for node in graph.successors(start) if node != start)
-            back = _shortest_path(graph, neighbor, start)
+            back = shortest_path(graph, neighbor, start)
             assert back is not None  # The members are strongly connected.
             cycles.append((members, [start, *back]))
         return cycles
 
 
-def _shortest_path(graph: nx.DiGraph, source: str, target: str) -> list[str] | None:
+def shortest_path(graph: nx.DiGraph, source: str, target: str) -> list[str] | None:
     if source == target:
         return [source]
     parents: dict[str, str] = {}

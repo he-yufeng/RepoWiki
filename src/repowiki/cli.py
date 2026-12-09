@@ -311,6 +311,16 @@ def trace_imports(repo: str, source: str, target: str, fmt: str):
         click.echo(" -> ".join(path))
 
 
+def _match_call_nodes(nodes, symbol: str) -> list[str]:
+    """Match a qualified node, unique short name, or unique method name."""
+    matches = [node for node in nodes if node == symbol]
+    if not matches and ":" not in symbol:
+        matches = [node for node in nodes if node.split(":", 1)[1] == symbol]
+        if not matches:
+            matches = [node for node in nodes if node.rsplit(".", 1)[-1] == symbol]
+    return matches
+
+
 @cli.command(name="callers")
 @click.argument("repo", type=click.Path(exists=True, file_okay=False))
 @click.argument("symbol")
@@ -331,11 +341,7 @@ def static_callers(repo: str, symbol: str, fmt: str):
         click.echo(f"Partial coverage: {report.summary_line()}", err=True)
 
     symbol = symbol.replace("\\", "/")
-    matches = [node for node in nodes if node == symbol]
-    if not matches and ":" not in symbol:
-        matches = [node for node in nodes if node.split(":", 1)[1] == symbol]
-        if not matches:
-            matches = [node for node in nodes if node.rsplit(".", 1)[-1] == symbol]
+    matches = _match_call_nodes(nodes, symbol)
     if not matches:
         raise click.UsageError(f"Symbol not found in the scanned Python call graph: {symbol}")
     if len(matches) > 1:
@@ -356,6 +362,63 @@ def static_callers(repo: str, symbol: str, fmt: str):
         click.echo(f"Direct static callers of {selected}:")
         for caller in callers:
             click.echo(f"  {caller}")
+
+
+@cli.command(name="callpath")
+@click.argument("repo", type=click.Path(exists=True, file_okay=False))
+@click.argument("source")
+@click.argument("target")
+@click.option("--format", "fmt", type=click.Choice(["text", "json"]), default="text", show_default=True)
+def static_call_path(repo: str, source: str, target: str, fmt: str):
+    """Follow static calls from SOURCE to TARGET in the scanned Python graph."""
+    import json
+
+    import networkx as nx
+
+    from repowiki.core.callgraph import build_call_graph
+    from repowiki.core.graph import shortest_path
+    from repowiki.core.models import ProjectContext, ScanReport
+    from repowiki.core.scanner import scan_directory
+
+    report = ScanReport()
+    files = scan_directory(repo, report=report)
+    project = ProjectContext(name=repo, root=repo, files=files)
+    edges, nodes = build_call_graph(project, cap=False)
+    if report.partial:
+        click.echo(f"Partial coverage: {report.summary_line()}", err=True)
+
+    selected = []
+    for role, symbol in (("Source", source), ("Target", target)):
+        symbol = symbol.replace("\\", "/")
+        matches = _match_call_nodes(nodes, symbol)
+        if not matches:
+            raise click.UsageError(f"{role} not found in the scanned Python call graph: {symbol}")
+        if len(matches) > 1:
+            candidates = ", ".join(sorted(matches))
+            raise click.UsageError(f"{role} is ambiguous; use a qualified node: {candidates}")
+        selected.append(matches[0])
+    source, target = selected
+
+    graph = nx.DiGraph()
+    graph.add_nodes_from(nodes)
+    graph.add_edges_from(
+        (caller, callee) for caller, callees in edges.items() for callee in callees
+    )
+    path = shortest_path(graph, source, target)
+
+    if fmt == "json":
+        payload = {
+            "source": source, "target": target, "path": path,
+            "hops": len(path) - 1 if path is not None else None,
+        }
+        if report.partial:
+            payload["partial_coverage"] = report.summary_line()
+        click.echo(json.dumps(payload, ensure_ascii=False))
+        return
+    if path is None:
+        click.echo(f"No static call path from {source} to {target} in the scanned Python graph.")
+    else:
+        click.echo(" -> ".join(path))
 
 
 @cli.command(name="symbols")

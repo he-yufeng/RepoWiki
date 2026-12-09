@@ -64,6 +64,7 @@ repowiki serve ./my-project   # 可选：启动时直接加载一个项目
 - **全局符号索引**：索引页汇总分析记录的所有关键符号，先按类别（class、function 等）分组，组内再按模块归类，每个符号都链回所属模块页；没有记录符号的项目不生成该页。
 - **测试地图**：一页列出每个源码文件被哪些测试文件 import、测试从它那里拿了哪些名字，同时点名没有任何测试 import 的源码文件、以及没有碰到任何产品代码的测试文件。`repowiki testmap` 在终端提供同样的文本或 JSON 分析，`--check` 可给 CI 返回明确退出码。和调用图、数据流图一样是确定性产出：这里的「无测试」只表示「没有测试 import 它」，是「去哪找测试」的路标，不是覆盖率结论。
 - **静态调用方**：`repowiki callers` 直接回答哪些函数调用了某个 Python 符号，沿用调用图已有的同文件、`self.` 方法和显式 import 解析规则。裸函数名有歧义时要求补全路径和类名；CLI 查询使用完整图，不受 Mermaid 展示节点的裁剪预算影响。
+- **静态调用链**：`repowiki callpath` 沿同一张调用图从一个函数走到另一个函数，打印一条稳定最短路线。两端都已索引但无路时返回 `null` 而不是报错，把"没有路径"和"符号不存在"分开。它描述扫描器解析出的调用边，不代表运行时分派。
 - **离线符号搜索**：`repowiki symbols` 按不区分大小写的名称子串查找 Python 类、函数和类方法，给出签名和精确源码行区间。可以按类型过滤、限制条数，JSON 同时给出命中总数和是否截断，全程不调用模型。
 - **相对导入检查**：`repowiki relative-imports` 找出本地模块目标不存在的显式 Python 相对导入，给出源码行和 CI 退出码。空模块和命名空间包都能识别，不执行被检查的仓库。
 - **知识卡片**：卡片页把每个模块压成一张卡片：一句话用途、文件数、暴露的符号与关键概念、模块内链接、最先该打开的入口文件；仓库有可用 git 历史时，还会标出提交次数最多的改动热点文件。在长文档之前先翻一遍卡片，是挑入口最快的方式。
@@ -108,6 +109,14 @@ repowiki callers . src/repowiki/core/graph.py:shortest_import_path --format json
 ```
 
 `callers` 查的是 Python 函数调用图，不是文件级 import 图。裸函数名有重复时，用 `文件.py:函数` 或 `文件.py:类.方法` 补全。JSON 返回解析后的 `symbol` 和稳定排序的 `callers` 数组；已索引但无人调用的符号返回空列表，未知符号和歧义名称报用法错误。分析覆盖同文件调用、`self.` 方法和显式 `from x import f`，不猜动态分派或任意属性调用。CLI 查询使用完整图，不受 Mermaid 展示裁剪预算影响。
+
+### 追踪函数间的静态调用链
+
+```bash
+repowiki callpath . src/repowiki/core/callgraph.py:build_call_edges src/repowiki/core/callgraph.py:_collect_defs --format json
+```
+
+`callpath` 回答一个函数怎样通过调用到达另一个函数；`trace` 只看文件之间的 import。两端都用和 `callers` 相同的规则解析，只返回一条确定性的最短路线，不会因为遇到环或字典序更靠前的长分支而绕远。JSON 包含 `source`、`target`、`path` 和 `hops`；函数到自身是单节点路径、`0` 跳，两端都已索引但无路时这两个字段为 `null`。未知或歧义端点会报用法错误，并指出是哪一端需要修正。结果只表示静态扫描器找到的调用边，不代表运行时分派或执行可达性；扫描不完整时仍把提示写到 stderr，stdout 保持 JSON。
 
 ### 搜索 Python 符号
 
