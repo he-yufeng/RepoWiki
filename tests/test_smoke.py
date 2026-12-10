@@ -125,6 +125,16 @@ def check_installed_trace(wheel):
             {"importer": middle, "dependency": leaf},
         ]
         assert {row["path"] for row in graph_payload["files"]} >= {entry, middle, leaf}
+        hotspots_result = subprocess.run(
+            [str(cli), "hotspots", str(repo), "--format", "json"],
+            cwd=work, env=env, capture_output=True, text=True, encoding="utf-8", check=True, timeout=20,
+        )
+        assert not hotspots_result.stderr, hotspots_result.stderr
+        # The fixture is not a git repo, so the installed command must report
+        # thin history instead of ranking files.
+        assert json.loads(hotspots_result.stdout) == {
+            "root": str(repo), "commits": 0, "available": False, "entries": [],
+        }
         callers_result = subprocess.run(
             [str(cli), "callers", str(repo), f"{leaf}:score", "--format", "json"],
             cwd=work, env=env, capture_output=True, text=True, encoding="utf-8", check=True, timeout=20,
@@ -236,6 +246,7 @@ def check_installed_trace(wheel):
                       "importCheckExit": checked.returncode, "importRulesExit": rules_result.returncode,
                       "importViolationExit": violation.returncode,
                       "importPartialExit": incomplete.returncode, "graphExit": graph_result.returncode,
+                      "hotspotsExit": hotspots_result.returncode,
                       "callersExit": callers_result.returncode, "callpathExit": callpath_result.returncode,
                       "callpathNoRouteExit": no_route.returncode, "symbolsExit": symbols_result.returncode,
                       "testmapExit": testmap_result.returncode,
