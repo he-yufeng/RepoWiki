@@ -133,7 +133,7 @@ def check_installed_trace(wheel):
         # The fixture is not a git repo, so the installed command must report
         # thin history instead of ranking files.
         assert json.loads(hotspots_result.stdout) == {
-            "root": str(repo), "commits": 0, "available": False, "entries": [],
+            "root": str(repo), "commits": 0, "source": None, "available": False, "entries": [],
         }
         callers_result = subprocess.run(
             [str(cli), "callers", str(repo), f"{leaf}:score", "--format", "json"],

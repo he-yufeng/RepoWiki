@@ -11,6 +11,7 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 
 from repowiki.core.churn import MIN_CHURN_COMMITS, file_churn
+from repowiki.core.github_history import MAX_GITHUB_FILES, file_commit_counts
 from repowiki.core.graph import DependencyGraph
 
 
@@ -26,34 +27,75 @@ class HotspotEntry:
 
 @dataclass
 class HotspotReport:
-    """repo-wide hotspot ranking, or an explicit thin-history result."""
+    """repo-wide hotspot ranking, or an explicit thin-history result.
+
+    `source` is "local" when the ranking came from local git history,
+    "github" when --github-history supplied per-file counts for a shallow
+    clone, and None when there is no usable ranking.
+    """
 
     root: str
     commits: int
     entries: list[HotspotEntry] = field(default_factory=list)
+    source: str | None = None
+    queried_files: int = 0
 
     @property
     def available(self) -> bool:
-        return self.commits >= MIN_CHURN_COMMITS
+        return self.source is not None
 
 
 def build_hotspot_report(
-    root: str, graph: DependencyGraph, limit: int = 20
+    root: str,
+    graph: DependencyGraph,
+    limit: int = 20,
+    github_repo: tuple[str, str] | None = None,
+    token: str | None = None,
 ) -> HotspotReport:
     """rank scanned files by touches * (1 + direct importers).
 
     Only files in the scanned import graph are ranked, so unsupported or
-    ignored files never pad the list. Ties break on touches, then path.
+    ignored files never pad the list. Ties break on touches, then path. With
+    thin local history and `github_repo`, the top files by direct importers
+    get one bounded GitHub commits request each instead.
     """
     churn, commits = file_churn(root)
     report = HotspotReport(root=root, commits=commits)
-    if not report.available:
+    if commits >= MIN_CHURN_COMMITS:
+        indexed = set(graph.graph.nodes)
+        entries: list[HotspotEntry] = []
+        for path, touches in churn.items():
+            if path not in indexed:
+                continue
+            importers = graph.graph.in_degree(path)
+            entries.append(
+                HotspotEntry(
+                    path=path,
+                    touches=touches,
+                    importers=importers,
+                    score=touches * (1 + importers),
+                )
+            )
+        entries.sort(key=lambda entry: (-entry.score, -entry.touches, entry.path))
+        report.entries = entries[:limit]
+        report.source = "local"
         return report
 
+    if github_repo is None:
+        return report
     indexed = set(graph.graph.nodes)
-    entries: list[HotspotEntry] = []
-    for path, touches in churn.items():
-        if path not in indexed:
+    candidates = sorted(
+        indexed, key=lambda path: (-graph.graph.in_degree(path), path)
+    )[:MAX_GITHUB_FILES]
+    if not candidates:
+        return report
+    counts = file_commit_counts(github_repo[0], github_repo[1], candidates, token=token)
+    if counts is None:
+        return report
+    entries = []
+    for path in candidates:
+        touches = counts.get(path, 0)
+        if touches == 0:
             continue
         importers = graph.graph.in_degree(path)
         entries.append(
@@ -66,4 +108,6 @@ def build_hotspot_report(
         )
     entries.sort(key=lambda entry: (-entry.score, -entry.touches, entry.path))
     report.entries = entries[:limit]
+    report.source = "github"
+    report.queried_files = len(candidates)
     return report

@@ -122,3 +122,124 @@ def test_cli_text_explains_thin_history(tmp_path):
 
     assert result.exit_code == 0, result.output
     assert "too thin" in result.output
+
+
+def _scan(tmp_path):
+    files = scan_directory(str(tmp_path))
+    return DependencyGraph.build_from_project(
+        ProjectContext(name=str(tmp_path), root=str(tmp_path), files=files)
+    )
+
+
+def test_github_fallback_ranks_top_files_when_local_history_is_thin(tmp_path, monkeypatch):
+    _make_repo(tmp_path, rounds=2)
+    calls = []
+
+    def fake_counts(owner, repo, paths, **kwargs):
+        calls.append((owner, repo, list(paths)))
+        return {"core/cache.py": 5, "core/store.py": 20, "core/engine.py": 2, "notes.py": 1}
+
+    monkeypatch.setattr("repowiki.core.hotspots.file_commit_counts", fake_counts)
+
+    report = build_hotspot_report(
+        str(tmp_path), _scan(tmp_path), github_repo=("acme", "repo")
+    )
+
+    assert calls == [
+        ("acme", "repo", ["core/cache.py", "core/store.py", "README.md", "core/engine.py", "notes.py"])
+    ]
+    assert report.available and report.source == "github"
+    assert report.queried_files == 5
+    assert [entry.path for entry in report.entries] == [
+        "core/store.py", "core/cache.py", "core/engine.py", "notes.py"
+    ]
+    assert report.entries[0].score == 40
+
+
+def test_github_fallback_is_capped_at_ten_files(tmp_path, monkeypatch):
+    _make_repo(tmp_path, rounds=2)
+    for i in range(8):
+        (tmp_path / f"mod{i}.py").write_text("def f(): ...\n", encoding="utf-8")
+    seen = []
+
+    def fake_counts(owner, repo, paths, **kwargs):
+        seen.extend(paths)
+        return {path: 1 for path in paths}
+
+    monkeypatch.setattr("repowiki.core.hotspots.file_commit_counts", fake_counts)
+
+    report = build_hotspot_report(
+        str(tmp_path), _scan(tmp_path), github_repo=("acme", "repo")
+    )
+
+    assert len(seen) == 10 and report.queried_files == 10
+    assert "notes.py" not in seen
+
+
+def test_github_fallback_failure_keeps_thin_history(tmp_path, monkeypatch):
+    _make_repo(tmp_path, rounds=2)
+    monkeypatch.setattr("repowiki.core.hotspots.file_commit_counts", lambda *a, **k: None)
+
+    report = build_hotspot_report(
+        str(tmp_path), _scan(tmp_path), github_repo=("acme", "repo")
+    )
+
+    assert not report.available and report.source is None and report.entries == []
+
+
+def test_local_history_does_not_call_github(tmp_path, monkeypatch):
+    _make_repo(tmp_path)
+
+    def fail(*args, **kwargs):
+        raise AssertionError("GitHub history must not be requested")
+
+    monkeypatch.setattr("repowiki.core.hotspots.file_commit_counts", fail)
+
+    report = build_hotspot_report(
+        str(tmp_path), _scan(tmp_path), github_repo=("acme", "repo")
+    )
+
+    assert report.available and report.source == "local"
+
+
+def test_cli_github_history_reports_the_source(tmp_path, monkeypatch):
+    _make_repo(tmp_path, rounds=2)
+    monkeypatch.setattr("repowiki.cli._github_origin", lambda repo: ("acme", "repo"))
+    monkeypatch.setattr(
+        "repowiki.core.hotspots.file_commit_counts",
+        lambda owner, repo, paths, **kwargs: {"core/store.py": 20, "core/cache.py": 5},
+    )
+
+    result = CliRunner().invoke(cli, ["hotspots", str(tmp_path), "--github-history", "--format", "json"])
+
+    assert result.exit_code == 0, result.output
+    payload = json.loads(result.output)
+    assert payload["source"] == "github" and payload["queried_files"] == 5
+    assert payload["entries"][0] == {
+        "path": "core/store.py", "touches": 20, "importers": 1, "score": 40
+    }
+
+
+def test_cli_github_history_without_an_origin_keeps_thin_history(tmp_path):
+    _make_repo(tmp_path, rounds=2)
+
+    result = CliRunner().invoke(cli, ["hotspots", str(tmp_path), "--github-history"])
+
+    assert result.exit_code == 0, result.output
+    assert "too thin" in result.output and "No GitHub origin" in result.output
+
+
+def test_github_origin_reads_https_and_ssh_remotes(tmp_path):
+    from repowiki.cli import _github_origin
+
+    _make_repo(tmp_path)
+    assert _github_origin(str(tmp_path)) is None
+
+    _git(tmp_path, "remote", "add", "origin", "git@github.com:acme/repo.git")
+    assert _github_origin(str(tmp_path)) == ("acme", "repo")
+
+    _git(tmp_path, "remote", "set-url", "origin", "https://github.com/acme/repo.git")
+    assert _github_origin(str(tmp_path)) == ("acme", "repo")
+
+    _git(tmp_path, "remote", "set-url", "origin", "https://gitlab.com/acme/repo.git")
+    assert _github_origin(str(tmp_path)) is None
