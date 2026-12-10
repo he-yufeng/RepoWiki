@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import os
+import subprocess
 from pathlib import Path, PurePosixPath, PureWindowsPath
 
 import click
@@ -500,17 +501,46 @@ def import_cycles(repo: str, fmt: str, check: bool):
         click.get_current_context().exit(2)
 
 
+def _github_origin(repo: str) -> tuple[str, str] | None:
+    """(owner, repo) when the checkout's origin is a GitHub URL."""
+    try:
+        result = subprocess.run(
+            ["git", "-C", repo, "remote", "get-url", "origin"],
+            capture_output=True,
+            text=True,
+            timeout=5,
+        )
+    except (OSError, subprocess.TimeoutExpired):
+        return None
+    if result.returncode != 0:
+        return None
+    url = result.stdout.strip()
+    if url.startswith("git@github.com:"):
+        url = url.replace("git@github.com:", "https://github.com/", 1)
+    parsed = parse_git_url(url)
+    if not parsed or parsed[0] != "github.com":
+        return None
+    return parsed[1], parsed[2]
+
+
 @cli.command(name="hotspots")
 @click.argument("repo", type=click.Path(exists=True, file_okay=False))
 @click.option("--limit", type=click.IntRange(min=1), default=20, show_default=True)
 @click.option("--format", "fmt", type=click.Choice(["text", "json"]), default="text", show_default=True)
-def churn_hotspots(repo: str, limit: int, fmt: str):
+@click.option(
+    "--github-history",
+    is_flag=True,
+    help="With thin local history, count commits through the origin's GitHub API (bounded).",
+)
+def churn_hotspots(repo: str, limit: int, fmt: str, github_history: bool):
     """Rank files by commit churn weighted by direct importers.
 
     A file that changes often is likely to break next; a file that many
     modules import is expensive when it does. The score multiplies the two
     so stable foundations and noisy docs do not crowd the list. Needs at
-    least 10 commits of local history; zero LLM calls.
+    least 10 commits of local history; --github-history asks the origin's
+    GitHub API for up to 10 files when that history is missing. Zero LLM
+    calls either way.
     """
     import json
 
@@ -518,11 +548,16 @@ def churn_hotspots(repo: str, limit: int, fmt: str):
     from repowiki.core.hotspots import build_hotspot_report
 
     graph, report = _scan_import_graph(repo)
-    hotspots = build_hotspot_report(repo, graph, limit=limit)
+    github_repo = _github_origin(repo) if github_history else None
+    token = os.environ.get("GITHUB_TOKEN") or os.environ.get("GH_TOKEN")
+    hotspots = build_hotspot_report(
+        repo, graph, limit=limit, github_repo=github_repo, token=token
+    )
     if fmt == "json":
         payload = {
             "root": repo,
             "commits": hotspots.commits,
+            "source": hotspots.source,
             "available": hotspots.available,
             "entries": [
                 {
@@ -534,6 +569,8 @@ def churn_hotspots(repo: str, limit: int, fmt: str):
                 for entry in hotspots.entries
             ],
         }
+        if hotspots.source == "github":
+            payload["queried_files"] = hotspots.queried_files
         if report.partial:
             payload["partial_coverage"] = report.summary_line()
         click.echo(json.dumps(payload, ensure_ascii=False))
@@ -544,14 +581,25 @@ def churn_hotspots(repo: str, limit: int, fmt: str):
             f"History is too thin for a stable ranking: {hotspots.commits} commits "
             f"scanned; hotspots need at least {MIN_CHURN_COMMITS}."
         )
+        if github_history:
+            if github_repo is None:
+                click.echo("No GitHub origin is available for --github-history.")
+            else:
+                click.echo("GitHub history is unavailable; keeping the thin-history result.")
         return
     if not hotspots.entries:
         click.echo("No churn ranked against the scanned import graph.")
         return
-    click.echo(
-        f"{len(hotspots.entries)} hotspot(s) across {hotspots.commits} commits "
-        f"(score = touches * (1 + direct importers)):"
-    )
+    if hotspots.source == "github":
+        click.echo(
+            f"{len(hotspots.entries)} hotspot(s) from GitHub commit counts for "
+            f"{hotspots.queried_files} files (score = touches * (1 + direct importers)):"
+        )
+    else:
+        click.echo(
+            f"{len(hotspots.entries)} hotspot(s) across {hotspots.commits} commits "
+            f"(score = touches * (1 + direct importers)):"
+        )
     for entry in hotspots.entries:
         click.echo(
             f"  {entry.score:>5}  {entry.touches:>4} touches  "
