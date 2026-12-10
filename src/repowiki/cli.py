@@ -500,6 +500,65 @@ def import_cycles(repo: str, fmt: str, check: bool):
         click.get_current_context().exit(2)
 
 
+@cli.command(name="hotspots")
+@click.argument("repo", type=click.Path(exists=True, file_okay=False))
+@click.option("--limit", type=click.IntRange(min=1), default=20, show_default=True)
+@click.option("--format", "fmt", type=click.Choice(["text", "json"]), default="text", show_default=True)
+def churn_hotspots(repo: str, limit: int, fmt: str):
+    """Rank files by commit churn weighted by direct importers.
+
+    A file that changes often is likely to break next; a file that many
+    modules import is expensive when it does. The score multiplies the two
+    so stable foundations and noisy docs do not crowd the list. Needs at
+    least 10 commits of local history; zero LLM calls.
+    """
+    import json
+
+    from repowiki.core.churn import MIN_CHURN_COMMITS
+    from repowiki.core.hotspots import build_hotspot_report
+
+    graph, report = _scan_import_graph(repo)
+    hotspots = build_hotspot_report(repo, graph, limit=limit)
+    if fmt == "json":
+        payload = {
+            "root": repo,
+            "commits": hotspots.commits,
+            "available": hotspots.available,
+            "entries": [
+                {
+                    "path": entry.path,
+                    "touches": entry.touches,
+                    "importers": entry.importers,
+                    "score": entry.score,
+                }
+                for entry in hotspots.entries
+            ],
+        }
+        if report.partial:
+            payload["partial_coverage"] = report.summary_line()
+        click.echo(json.dumps(payload, ensure_ascii=False))
+        return
+
+    if not hotspots.available:
+        click.echo(
+            f"History is too thin for a stable ranking: {hotspots.commits} commits "
+            f"scanned; hotspots need at least {MIN_CHURN_COMMITS}."
+        )
+        return
+    if not hotspots.entries:
+        click.echo("No churn ranked against the scanned import graph.")
+        return
+    click.echo(
+        f"{len(hotspots.entries)} hotspot(s) across {hotspots.commits} commits "
+        f"(score = touches * (1 + direct importers)):"
+    )
+    for entry in hotspots.entries:
+        click.echo(
+            f"  {entry.score:>5}  {entry.touches:>4} touches  "
+            f"{entry.importers:>3} importers  {entry.path}"
+        )
+
+
 def _import_scope(value: str) -> str:
     scope = PurePosixPath(value.replace("\\", "/"))
     if not scope.parts or scope.is_absolute() or PureWindowsPath(value).drive or ".." in scope.parts:

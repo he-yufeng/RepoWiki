@@ -25,7 +25,7 @@ def _git(stdout: str = "", returncode: int = 0) -> Mock:
 
 
 def test_file_churn_counts_touches_per_commit() -> None:
-    out = "\nalpha/core.py\nbeta/runner.py\n\nalpha/core.py\n"
+    out = "\x00\nalpha/core.py\nbeta/runner.py\n\x00\nalpha/core.py\n"
     with patch("repowiki.core.churn.subprocess.run", return_value=_git(out)):
         churn, commits = file_churn("/tmp/whatever")
     assert churn == Counter({"alpha/core.py": 2, "beta/runner.py": 1})
