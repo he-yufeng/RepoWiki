@@ -18,7 +18,7 @@ log = logging.getLogger(__name__)
 
 _LOG_COMMITS = 500  # history window per scan; enough signal, bounded runtime
 _TIMEOUT = 10  # seconds for the single git log pass; warm repos answer in ms
-_MIN_COMMITS = 10  # below this the ranking is a coin flip, so show nothing
+MIN_CHURN_COMMITS = 10  # below this the ranking is a coin flip, so show nothing
 
 
 def file_churn(root: str) -> tuple[Counter[str], int]:
@@ -27,7 +27,7 @@ def file_churn(root: str) -> tuple[Counter[str], int]:
         out = subprocess.run(
             [
                 "git", "-c", "core.quotepath=false", "-C", root,
-                "log", "-n", str(_LOG_COMMITS), "--name-only", "--pretty=format:",
+                "log", "-n", str(_LOG_COMMITS), "--name-only", "--pretty=format:%x00",
             ],
             capture_output=True, text=True, encoding="utf-8", errors="replace",
             timeout=_TIMEOUT,
@@ -41,13 +41,13 @@ def file_churn(root: str) -> tuple[Counter[str], int]:
 
     churn: Counter[str] = Counter()
     commits = 0
-    # the empty --pretty=format: prints one blank line per commit, so every
-    # non-blank line is a path that commit touched
+    # --pretty=format:%x00 emits one NUL line per commit (paths cannot
+    # contain NUL), so the count stays exact even for empty commits.
     for line in out.stdout.splitlines():
-        if line:
-            churn[line] += 1
-        else:
+        if line == "\x00":
             commits += 1
+        elif line:
+            churn[line] += 1
     return churn, commits
 
 
@@ -55,6 +55,6 @@ def module_hotspots(
     churn: Counter[str], commits: int, module: str, limit: int = 3
 ) -> list[tuple[str, int]]:
     """most-touched paths inside one module; [] when history is too thin."""
-    if commits < _MIN_COMMITS:
+    if commits < MIN_CHURN_COMMITS:
         return []
     return [(p, n) for p, n in churn.most_common() if _get_module(p) == module][:limit]
