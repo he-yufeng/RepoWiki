@@ -97,6 +97,26 @@ def check_installed_trace(wheel):
             boundary_command, cwd=work, env=env, capture_output=True, text=True, encoding="utf-8", check=True, timeout=20,
         )
         assert not checked.stderr and json.loads(checked.stdout)["violations"] == []
+        entry_direct = subprocess.run(
+            [str(cli), "check-imports", str(repo), "--from", entry, "--to", "packages/rules", "--format", "json"],
+            cwd=work, env=env, capture_output=True, text=True, encoding="utf-8", check=True, timeout=20,
+        )
+        assert not entry_direct.stderr and json.loads(entry_direct.stdout)["violations"] == []
+        entry_transitive = subprocess.run(
+            [str(cli), "check-imports", str(repo), "--from", entry, "--to", "packages/rules",
+             "--transitive", "--format", "json"],
+            cwd=work, env=env, capture_output=True, text=True, encoding="utf-8", check=False, timeout=20,
+        )
+        assert entry_transitive.returncode == 1 and not entry_transitive.stderr, entry_transitive
+        assert json.loads(entry_transitive.stdout)["violations"] == [
+            {"importer": entry, "dependency": leaf, "path": [entry, middle, leaf]},
+        ]
+        reverse_transitive = subprocess.run(
+            [str(cli), "check-imports", str(repo), "--from", "packages/rules", "--to", entry,
+             "--transitive", "--format", "json"],
+            cwd=work, env=env, capture_output=True, text=True, encoding="utf-8", check=True, timeout=20,
+        )
+        assert not reverse_transitive.stderr and json.loads(reverse_transitive.stdout)["violations"] == []
         rules_file = Path(work) / "import-rules.json"
         rules_file.write_text(json.dumps([
             {"from": "packages/rules", "to": "packages/service"},

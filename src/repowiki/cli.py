@@ -645,11 +645,14 @@ def _read_import_rules(path: str) -> list[tuple[str, str]]:
 @click.option("--from", "source", metavar="PATH", help="Repo-relative importer file or directory.")
 @click.option("--to", "target", metavar="PATH", help="Repo-relative dependency file or directory.")
 @click.option("--rules", "rules_path", type=click.Path(exists=True, dir_okay=False), help="JSON array of from/to rules to check in one scan.")
+@click.option("--transitive", is_flag=True, help="Also reject indirect chains; each violating file reports one shortest import path.")
 @click.option("--format", "fmt", type=click.Choice(["text", "json"]), default="text", show_default=True)
-def check_imports(repo: str, source: str | None, target: str | None, rules_path: str | None, fmt: str):
+def check_imports(repo: str, source: str | None, target: str | None, rules_path: str | None, transitive: bool, fmt: str):
     """Reject direct imports across path boundaries.
 
-    Exits 1 when a violation is found, or 2 if the check is incomplete or invalid.
+    With --transitive, files that reach the boundary through intermediate
+    modules are violations too. Exits 1 when a violation is found, or 2 if
+    the check is incomplete or invalid.
     """
     import json
 
@@ -666,27 +669,38 @@ def check_imports(repo: str, source: str | None, target: str | None, rules_path:
     results = []
     for rule_source, rule_target in rules:
         try:
-            violations = graph.direct_imports_between(rule_source, rule_target)
+            if transitive:
+                chains = graph.transitive_imports_between(rule_source, rule_target)
+            else:
+                chains = [[importer, dependency] for importer, dependency in graph.direct_imports_between(rule_source, rule_target)]
         except ValueError as exc:
             raise click.UsageError(str(exc)) from exc
-        results.append((rule_source, rule_target, violations))
+        results.append((rule_source, rule_target, chains))
+
+    def violation_payload(chain: list[str]) -> dict:
+        item = {"importer": chain[0], "dependency": chain[-1]}
+        if transitive:
+            item["path"] = chain
+        return item
+
+    kind = "import chain" if transitive else "direct import"
 
     if rules_path is None:
         rule_source, rule_target, violations = results[0]
         if fmt == "json":
             payload = {
                 "from": rule_source, "to": rule_target,
-                "violations": [{"importer": importer, "dependency": dependency} for importer, dependency in violations],
+                "violations": [violation_payload(chain) for chain in violations],
             }
             if report.partial:
                 payload["partial_coverage"] = report.summary_line()
             click.echo(json.dumps(payload, ensure_ascii=False))
         elif violations:
-            click.echo(f"{len(violations)} direct import violation(s):")
-            for importer, dependency in violations:
-                click.echo(f"  {importer} -> {dependency}")
+            click.echo(f"{len(violations)} {kind} violation(s):")
+            for chain in violations:
+                click.echo("  " + " -> ".join(chain))
         else:
-            click.echo(f"No direct imports from {rule_source} to {rule_target} found in the scanned graph.")
+            click.echo(f"No {kind}s from {rule_source} to {rule_target} found in the scanned graph.")
         if violations:
             click.get_current_context().exit(1)
         if report.partial:
@@ -699,7 +713,7 @@ def check_imports(repo: str, source: str | None, target: str | None, rules_path:
             "rules": [
                 {
                     "from": rule_source, "to": rule_target,
-                    "violations": [{"importer": importer, "dependency": dependency} for importer, dependency in violations],
+                    "violations": [violation_payload(chain) for chain in violations],
                 }
                 for rule_source, rule_target, violations in results
             ],
@@ -710,11 +724,11 @@ def check_imports(repo: str, source: str | None, target: str | None, rules_path:
     else:
         for rule_source, rule_target, violations in results:
             if violations:
-                click.echo(f"{rule_source} -> {rule_target}: {len(violations)} direct import violation(s)")
-                for importer, dependency in violations:
-                    click.echo(f"  {importer} -> {dependency}")
+                click.echo(f"{rule_source} -> {rule_target}: {len(violations)} {kind} violation(s)")
+                for chain in violations:
+                    click.echo("  " + " -> ".join(chain))
             else:
-                click.echo(f"{rule_source} -> {rule_target}: no direct imports found")
+                click.echo(f"{rule_source} -> {rule_target}: no {kind}s found")
 
     if any_violations:
         click.get_current_context().exit(1)

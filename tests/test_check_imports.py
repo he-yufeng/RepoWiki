@@ -219,3 +219,139 @@ def test_check_imports_rejects_malformed_rules_json(tmp_path):
     result = CliRunner().invoke(cli, ["check-imports", str(repo), "--rules", str(path), "--format", "json"])
     assert result.exit_code == 2 and not result.stdout
     assert "invalid rules file" in result.stderr
+
+
+def test_check_imports_transitive_reports_one_shortest_chain_per_source_file(tmp_path):
+    repo = _repo(tmp_path, {
+        "src/domain/report.py": "from shared.normalize import clean\n",
+        "src/domain/direct.py": "from adapters.client import value\n",
+        "src/domain/quiet.py": "value = 1\n",
+        "src/shared/normalize.py": "from adapters.client import value\n",
+        "src/adapters/client.py": "value = 2\n",
+    })
+    direct = _check(repo, "src/domain", "src/adapters", "--format", "json")
+    assert direct.exit_code == 1
+    assert json.loads(direct.stdout)["violations"] == [
+        {"importer": "src/domain/direct.py", "dependency": "src/adapters/client.py"},
+    ]
+
+    result = _check(repo, "src/domain", "src/adapters", "--transitive", "--format", "json")
+    assert result.exit_code == 1, result.output
+    assert not result.stderr
+    assert json.loads(result.stdout) == {
+        "from": "src/domain", "to": "src/adapters",
+        "violations": [
+            {
+                "importer": "src/domain/direct.py", "dependency": "src/adapters/client.py",
+                "path": ["src/domain/direct.py", "src/adapters/client.py"],
+            },
+            {
+                "importer": "src/domain/report.py", "dependency": "src/adapters/client.py",
+                "path": ["src/domain/report.py", "src/shared/normalize.py", "src/adapters/client.py"],
+            },
+        ],
+    }
+
+    text = _check(repo, "src/domain", "src/adapters", "--transitive")
+    assert text.exit_code == 1
+    assert "2 import chain violation(s):" in text.stdout
+    assert "src/domain/report.py -> src/shared/normalize.py -> src/adapters/client.py" in text.stdout
+
+
+def test_check_imports_transitive_witness_is_deterministic_across_equal_length_chains(tmp_path):
+    repo = _repo(tmp_path, {
+        "src/domain/origin.py": "from shared.beta import b\nfrom shared.alpha import a\n",
+        "src/shared/alpha.py": "from adapters.client import value\na = 1\n",
+        "src/shared/beta.py": "from adapters.client import value\nb = 1\n",
+        "src/adapters/client.py": "value = 2\n",
+    })
+    first = _check(repo, "src/domain", "src/adapters", "--transitive", "--format", "json")
+    assert first.exit_code == 1, first.output
+    assert json.loads(first.stdout)["violations"] == [{
+        "importer": "src/domain/origin.py", "dependency": "src/adapters/client.py",
+        "path": ["src/domain/origin.py", "src/shared/alpha.py", "src/adapters/client.py"],
+    }]
+    assert _check(repo, "src/domain", "src/adapters", "--transitive", "--format", "json").stdout == first.stdout
+
+
+def test_check_imports_transitive_takes_the_short_chain_and_survives_cycles(tmp_path):
+    repo = _repo(tmp_path, {
+        "src/domain/origin.py": "from shared.middle import step\n",
+        "src/shared/middle.py": "from domain.origin import anything\nfrom adapters.client import value\nstep = 1\n",
+        "src/shared/detour.py": "from shared.middle import step\n",
+        "src/adapters/client.py": "value = 2\n",
+    })
+    result = _check(repo, "src/domain", "src/adapters", "--transitive", "--format", "json")
+    assert result.exit_code == 1, result.output
+    assert json.loads(result.stdout)["violations"] == [{
+        "importer": "src/domain/origin.py", "dependency": "src/adapters/client.py",
+        "path": ["src/domain/origin.py", "src/shared/middle.py", "src/adapters/client.py"],
+    }]
+
+
+def test_check_imports_transitive_ignores_reverse_reachability_and_similar_names(tmp_path):
+    repo = _repo(tmp_path, {
+        "src/domain/rules.py": "value = 1\n",
+        "src/domain_extra/other.py": "from shared.relay import value\n",
+        "src/shared/relay.py": "from adapters.client import value\n",
+        "src/adapters/client.py": "from domain.rules import value\n",
+    })
+    result = _check(repo, "src/domain", "src/adapters", "--transitive", "--format", "json")
+    assert result.exit_code == 0, result.output
+    assert json.loads(result.stdout)["violations"] == []
+
+
+def test_check_imports_transitive_rules_share_one_scan(tmp_path, monkeypatch):
+    repo = _repo(tmp_path, {
+        "src/domain/a.py": "from shared.policy import rule\n",
+        "src/shared/policy.py": "from adapters.client import value\nrule = 1\n",
+        "src/adapters/client.py": "value = 1\n",
+    })
+    from repowiki.cli import _scan_import_graph
+
+    calls = 0
+
+    def counted_scan(path):
+        nonlocal calls
+        calls += 1
+        return _scan_import_graph(path)
+
+    monkeypatch.setattr("repowiki.cli._scan_import_graph", counted_scan)
+    rules = [
+        {"from": "src/adapters", "to": "src/domain"},
+        {"from": "src/domain", "to": "src/adapters"},
+    ]
+    result = _check_rules(repo, rules, "--transitive", "--format", "json")
+    assert result.exit_code == 1, result.output
+    assert json.loads(result.stdout) == {
+        "rules": [
+            {"from": "src/adapters", "to": "src/domain", "violations": []},
+            {
+                "from": "src/domain", "to": "src/adapters",
+                "violations": [{
+                    "importer": "src/domain/a.py", "dependency": "src/adapters/client.py",
+                    "path": ["src/domain/a.py", "src/shared/policy.py", "src/adapters/client.py"],
+                }],
+            },
+        ],
+    }
+    assert calls == 1
+    text = _check_rules(repo, rules, "--transitive")
+    assert "src/adapters -> src/domain: no import chains found" in text.stdout
+    assert "src/domain -> src/adapters: 1 import chain violation(s)" in text.stdout
+
+
+@pytest.mark.parametrize("has_violation,exit_code", [(False, 2), (True, 1)])
+def test_check_imports_transitive_does_not_pass_on_partial_coverage(tmp_path, has_violation, exit_code):
+    repo = _repo(tmp_path, {
+        "src/domain/a.py": "from shared.relay import value\n" if has_violation else "value = 1\n",
+        "src/shared/relay.py": "from adapters.client import value\n",
+        "src/adapters/client.py": "value = 2\n",
+    })
+    (repo / "src/domain/binary.py").write_bytes(b"\x00\x7f\x01" * 16)
+    result = _check(repo, "src/domain", "src/adapters", "--transitive", "--format", "json")
+    assert result.exit_code == exit_code, result.output
+    payload = json.loads(result.stdout)
+    assert bool(payload["violations"]) == has_violation
+    assert "binary" in payload["partial_coverage"]
+    assert "Partial coverage:" in result.stderr

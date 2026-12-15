@@ -157,7 +157,15 @@ An import can break your layering without creating a cycle. For example, check t
 repowiki check-imports . --from src/repowiki/core --to src/repowiki/server --format json
 ```
 
-Each scope is a file or directory relative to the repository root. The check reports the exact importer and dependency paths, in sorted order. Reverse imports and chains through a third scope are not violations. A `1` means at least one direct import broke the rule; `2` means the scan was partial with no known violation, or the rule is invalid. Both scopes must match indexed files and must not overlap. A `0` means no violation in the completed scan, not that dynamic imports, ignored files or unresolved module aliases were checked.
+Each scope is a file or directory relative to the repository root. The check reports the exact importer and dependency paths, in sorted order. Reverse imports are not violations, and without `--transitive` neither are chains through a third scope. A `1` means at least one direct import broke the rule; `2` means the scan was partial with no known violation, or the rule is invalid. Both scopes must match indexed files and must not overlap. A `0` means no violation in the completed scan, not that dynamic imports, ignored files or unresolved module aliases were checked.
+
+When the boundary must hold at any distance, add `--transitive`:
+
+```bash
+repowiki check-imports . --from src/repowiki/core --to src/repowiki/server --transitive
+```
+
+Every file in `--from` that reaches `--to` through resolved imports is then a violation, and each one reports a single shortest chain as its witness (`path` in JSON, including the endpoints and every intermediate file), picking the alphabetically first next hop on ties so the output is stable. Exit codes match the direct check, the flag combines with `--rules`, and the default direct-only output is byte-for-byte unchanged. A clean transitive pass still only covers the scanned static graph.
 
 For several architecture boundaries, keep an ordered JSON array in a file and check all of them with one scan:
 

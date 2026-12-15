@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import posixpath
 import re
+from collections import deque
 from pathlib import Path, PurePosixPath
 
 import networkx as nx
@@ -93,8 +94,7 @@ class DependencyGraph:
             key=lambda item: (item[1], item[0]),
         )
 
-    def direct_imports_between(self, source: str, target: str) -> list[tuple[str, str]]:
-        """Return direct edges between two disjoint repo-relative path scopes."""
+    def _scope_files(self, source: str, target: str) -> tuple[set[str], set[str]]:
         def select(scope: str) -> set[str]:
             files = {path for path in self.graph if path == scope or path.startswith(scope + "/")}
             if not files:
@@ -104,12 +104,47 @@ class DependencyGraph:
         importers, dependencies = select(source), select(target)
         if not importers.isdisjoint(dependencies):
             raise ValueError(f"Scopes {source!r} and {target!r} overlap")
+        return importers, dependencies
+
+    def direct_imports_between(self, source: str, target: str) -> list[tuple[str, str]]:
+        """Return direct edges between two disjoint repo-relative path scopes."""
+        importers, dependencies = self._scope_files(source, target)
         return sorted(
             (path, dependency)
             for path in importers
             for dependency in self.graph.successors(path)
             if dependency in dependencies
         )
+
+    def transitive_imports_between(self, source: str, target: str) -> list[list[str]]:
+        """Return one shortest witness chain per source file that reaches the target scope.
+
+        Chains follow resolved import edges only; ties pick the lexicographically
+        smallest next hop, so the witness for a given graph is deterministic.
+        """
+        importers, dependencies = self._scope_files(source, target)
+
+        # Multi-source reverse BFS: distance from each node to its nearest target file.
+        distance = {dependency: 0 for dependency in dependencies}
+        queue = deque(sorted(dependencies))
+        while queue:
+            node = queue.popleft()
+            for importer in sorted(self.graph.predecessors(node)):
+                if importer not in distance:
+                    distance[importer] = distance[node] + 1
+                    queue.append(importer)
+
+        chains = []
+        for origin in sorted(importers & distance.keys()):
+            chain = [origin]
+            while distance[chain[-1]] > 0:
+                chain.append(min(
+                    successor
+                    for successor in self.graph.successors(chain[-1])
+                    if distance.get(successor) == distance[chain[-1]] - 1
+                ))
+            chains.append(chain)
+        return chains
 
     def import_snapshot(self) -> dict[str, list[dict]]:
         """Return every indexed file and resolved import edge in stable order."""
