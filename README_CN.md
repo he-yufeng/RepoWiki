@@ -63,7 +63,7 @@ repowiki serve ./my-project   # 可选：启动时直接加载一个项目
 - **页面交叉链接**：页面里反引号包住的符号名或文件路径，如果正好对应另一个 wiki 页面，就会自动变成指向那一页的链接（Markdown 里是相对 .md 链接，HTML 导出里是页内跳转）。围栏代码块原样保留；同一个名字被多个页面定义时，链到第一个页面。
 - **全局符号索引**：索引页汇总分析记录的所有关键符号，先按类别（class、function 等）分组，组内再按模块归类，每个符号都链回所属模块页；没有记录符号的项目不生成该页。
 - **测试地图**：一页列出每个源码文件被哪些测试文件 import、测试从它那里拿了哪些名字，同时点名没有任何测试 import 的源码文件、以及没有碰到任何产品代码的测试文件。`repowiki testmap` 在终端提供同样的文本或 JSON 分析，`--check` 可给 CI 返回明确退出码。和调用图、数据流图一样是确定性产出：这里的「无测试」只表示「没有测试 import 它」，是「去哪找测试」的路标，不是覆盖率结论。
-- **静态调用方**：`repowiki callers` 直接回答哪些函数调用了某个 Python 符号，沿用调用图已有的同文件、`self.` 方法和显式 import 解析规则。裸函数名有歧义时要求补全路径和类名；CLI 查询使用完整图，不受 Mermaid 展示节点的裁剪预算影响。
+- **静态调用方**：`repowiki callers` 回答哪些函数调用了某个 Python 符号，沿用调用图已有的同文件、`self.` 方法和显式 import 解析规则。加 `--transitive`（可配 `--depth N`）可继续追间接调用方，结果按最短跳数稳定排序，并为每个调用方给出一条最短 witness 路径。裸函数名有歧义时要求补全路径和类名；CLI 查询使用完整图，不受 Mermaid 展示节点的裁剪预算影响。
 - **静态调用链**：`repowiki callpath` 沿同一张调用图从一个函数走到另一个函数，打印一条稳定最短路线。两端都已索引但无路时返回 `null` 而不是报错，把"没有路径"和"符号不存在"分开。它描述扫描器解析出的调用边，不代表运行时分派。
 - **离线符号搜索**：`repowiki symbols` 按不区分大小写的名称子串查找 Python 类、函数和类方法，给出签名和精确源码行区间。可以按类型过滤、限制条数，JSON 同时给出命中总数和是否截断，全程不调用模型。
 - **相对导入检查**：`repowiki relative-imports` 找出本地模块目标不存在的显式 Python 相对导入，给出源码行和 CI 退出码。空模块和命名空间包都能识别，不执行被检查的仓库。
@@ -105,13 +105,21 @@ repowiki trace . src/repowiki/core/graph.py src/repowiki/core/models.py --format
 
 `trace` 从起点沿着 import 指向的方向找一条到终点的最短链。两端都用相对仓库根目录的路径。它不调用模型，只看静态扫描能解析出来的导入关系。使用 `--format json` 时，两端都已索引但无链则返回 `path: null`、`hops: null`；任一端未被索引则报用法错误。扫描不完整的提示走 stderr，stdout 仍是合法 JSON。
 
-### 查询直接静态调用方
+### 查询静态调用方
 
 ```bash
 repowiki callers . src/repowiki/core/graph.py:shortest_import_path --format json
 ```
 
-`callers` 查的是 Python 函数调用图，不是文件级 import 图。裸函数名有重复时，用 `文件.py:函数` 或 `文件.py:类.方法` 补全。JSON 返回解析后的 `symbol` 和稳定排序的 `callers` 数组；已索引但无人调用的符号返回空列表，未知符号和歧义名称报用法错误。分析覆盖同文件调用、`self.` 方法和显式 `from x import f`，不猜动态分派或任意属性调用。CLI 查询使用完整图，不受 Mermaid 展示裁剪预算影响。
+`callers` 查的是 Python 函数调用图，不是文件级 import 图。裸函数名有重复时，用 `文件.py:函数` 或 `文件.py:类.方法` 补全。默认只列直接调用方：JSON 返回解析后的 `symbol` 和稳定排序的 `callers` 数组；已索引但无人调用的符号返回空列表，未知符号和歧义名称报用法错误。分析覆盖同文件调用、`self.` 方法和显式 `from x import f`，不猜动态分派或任意属性调用。CLI 查询使用完整图，不受 Mermaid 展示裁剪预算影响。
+
+加 `--transitive` 可以沿调用继续追到间接调用方：
+
+```bash
+repowiki callers . src/repowiki/core/callgraph.py:_collect_defs --transitive --depth 2 --format json
+```
+
+transitive 模式下 JSON 的 `callers` 变成 `{caller, hops, path}` 对象数组，先按最短 `hops`、再按调用方 id 排序。`path` 是从调用方到被查符号的一条最短调用链，等长分岔固定选字母序靠前的下一跳，所以环和更长的分支不会抢走 witness。文本模式逐项打印跳数、调用方和 witness 路径。`--depth N` 把结果限制在 N 跳内，且必须和 `--transitive` 一起用；不传则一直走到所有能到达的调用方。被查符号本身不会作为自己的调用方出现，已索引但没有可达调用方时返回空列表，默认直接模式的文本和 JSON 输出逐字不变。扫描不完整时提示仍走 stderr，stdout 的 JSON 不受污染。
 
 ### 追踪函数间的静态调用链
 

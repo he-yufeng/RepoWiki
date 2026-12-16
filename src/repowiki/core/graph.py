@@ -5,6 +5,7 @@ from __future__ import annotations
 import posixpath
 import re
 from collections import deque
+from collections.abc import Iterable
 from pathlib import Path, PurePosixPath
 
 import networkx as nx
@@ -123,28 +124,8 @@ class DependencyGraph:
         smallest next hop, so the witness for a given graph is deterministic.
         """
         importers, dependencies = self._scope_files(source, target)
-
-        # Multi-source reverse BFS: distance from each node to its nearest target file.
-        distance = {dependency: 0 for dependency in dependencies}
-        queue = deque(sorted(dependencies))
-        while queue:
-            node = queue.popleft()
-            for importer in sorted(self.graph.predecessors(node)):
-                if importer not in distance:
-                    distance[importer] = distance[node] + 1
-                    queue.append(importer)
-
-        chains = []
-        for origin in sorted(importers & distance.keys()):
-            chain = [origin]
-            while distance[chain[-1]] > 0:
-                chain.append(min(
-                    successor
-                    for successor in self.graph.successors(chain[-1])
-                    if distance.get(successor) == distance[chain[-1]] - 1
-                ))
-            chains.append(chain)
-        return chains
+        paths = shortest_paths_to_target(self.graph, dependencies, origins=importers)
+        return [paths[origin] for origin in sorted(paths)]
 
     def import_snapshot(self) -> dict[str, list[dict]]:
         """Return every indexed file and resolved import edge in stable order."""
@@ -271,6 +252,45 @@ def shortest_path(graph: nx.DiGraph, source: str, target: str) -> list[str] | No
                 chain.append(parents[chain[-1]])
             return list(reversed(chain))
     return None
+
+
+def shortest_paths_to_target(
+    graph: nx.DiGraph,
+    targets: Iterable[str],
+    *,
+    origins: Iterable[str] | None = None,
+    max_depth: int | None = None,
+) -> dict[str, list[str]]:
+    """Return one shortest witness path for each requested origin that reaches a target.
+
+    Reverse BFS seeded by the targets assigns shortest hop counts. Each witness
+    then walks forward through the alphabetically first next hop among shortest
+    successors, so equal-length ties stay deterministic. A target maps to a
+    single-node path with zero hops. Without origins, every reachable node is
+    returned.
+    """
+    distance = {target: 0 for target in sorted(targets)}
+    queue = deque(distance)
+    while queue:
+        node = queue.popleft()
+        if max_depth is not None and distance[node] >= max_depth:
+            continue
+        for predecessor in sorted(graph.predecessors(node)):
+            if predecessor not in distance:
+                distance[predecessor] = distance[node] + 1
+                queue.append(predecessor)
+    selected = sorted(distance) if origins is None else sorted(set(origins) & distance.keys())
+    paths: dict[str, list[str]] = {}
+    for origin in selected:
+        chain = [origin]
+        while distance[chain[-1]] > 0:
+            chain.append(min(
+                successor
+                for successor in graph.successors(chain[-1])
+                if distance.get(successor) == distance[chain[-1]] - 1
+            ))
+        paths[origin] = chain
+    return paths
 
 
 def _pagerank_power_iteration(

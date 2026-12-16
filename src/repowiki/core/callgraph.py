@@ -11,7 +11,9 @@ from __future__ import annotations
 import ast
 from dataclasses import dataclass
 
-from .graph import _build_python_src_index, _resolve_import
+import networkx as nx
+
+from .graph import _build_python_src_index, _resolve_import, shortest_paths_to_target
 from .models import ProjectContext
 
 # Orientation aid, not a build artifact: cap the picture so a huge project
@@ -167,6 +169,25 @@ def build_call_graph(project: ProjectContext, *, cap: bool = True) -> tuple[dict
 def build_call_edges(project: ProjectContext, *, cap: bool = True) -> dict[str, set[str]]:
     """Return caller node id -> set of callee node ids for Python files."""
     return build_call_graph(project, cap=cap)[0]
+
+
+def transitive_callers(
+    edges: dict[str, set[str]], target: str, *, max_depth: int | None = None,
+) -> list[tuple[str, list[str]]]:
+    """Return callers that reach target through calls, nearest first.
+
+    Each caller comes with one shortest witness path that starts at the caller
+    and ends at target. Ties pick the alphabetically first next hop, cycles
+    are traversed once, and target itself is never returned.
+    """
+    graph = nx.DiGraph()
+    graph.add_node(target)
+    graph.add_edges_from(
+        (caller, callee) for caller, callees in edges.items() for callee in callees
+    )
+    paths = shortest_paths_to_target(graph, [target], max_depth=max_depth)
+    callers = [(node, path) for node, path in paths.items() if node != target]
+    return sorted(callers, key=lambda item: (len(item[1]), item[0]))
 
 
 def _mermaid_id(node_id: str) -> str:

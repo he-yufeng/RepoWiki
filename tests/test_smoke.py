@@ -57,7 +57,13 @@ def check_installed_trace(wheel):
             "packages/rules/pyproject.toml": '[project]\nname = "rules"\nversion = "1.0"\n',
             "packages/rules/src/rules/__init__.py": "",
             entry: "from .middle import value\n",
-            middle: "from rules.leaf import value, score\n\ndef evaluate():\n    return value + score()\n",
+            middle: (
+                "from rules.leaf import value, score\n\n"
+                "def evaluate():\n"
+                "    return value + score()\n\n"
+                "def wrapper():\n"
+                "    return evaluate()\n"
+            ),
             leaf: "value = 1\n\ndef score():\n    return 1\n",
         }
         for name, text in files.items():
@@ -163,6 +169,24 @@ def check_installed_trace(wheel):
         assert json.loads(callers_result.stdout) == {
             "symbol": f"{leaf}:score", "callers": [f"{middle}:evaluate"],
         }
+        callers_transitive = subprocess.run(
+            [str(cli), "callers", str(repo), f"{leaf}:score", "--transitive", "--format", "json"],
+            cwd=work, env=env, capture_output=True, text=True, encoding="utf-8", check=True, timeout=20,
+        )
+        assert not callers_transitive.stderr
+        assert json.loads(callers_transitive.stdout) == {
+            "symbol": f"{leaf}:score",
+            "callers": [
+                {
+                    "caller": f"{middle}:evaluate", "hops": 1,
+                    "path": [f"{middle}:evaluate", f"{leaf}:score"],
+                },
+                {
+                    "caller": f"{middle}:wrapper", "hops": 2,
+                    "path": [f"{middle}:wrapper", f"{middle}:evaluate", f"{leaf}:score"],
+                },
+            ],
+        }
         callpath_result = subprocess.run(
             [str(cli), "callpath", str(repo), f"{middle}:evaluate", f"{leaf}:score", "--format", "json"],
             cwd=work, env=env, capture_output=True, text=True, encoding="utf-8", check=True, timeout=20,
@@ -267,7 +291,9 @@ def check_installed_trace(wheel):
                       "importViolationExit": violation.returncode,
                       "importPartialExit": incomplete.returncode, "graphExit": graph_result.returncode,
                       "hotspotsExit": hotspots_result.returncode,
-                      "callersExit": callers_result.returncode, "callpathExit": callpath_result.returncode,
+                      "callersExit": callers_result.returncode,
+                      "callersTransitiveExit": callers_transitive.returncode,
+                      "callpathExit": callpath_result.returncode,
                       "callpathNoRouteExit": no_route.returncode, "symbolsExit": symbols_result.returncode,
                       "testmapExit": testmap_result.returncode,
                       "relativeCleanExit": relative_clean.returncode, "relativeBrokenExit": relative_broken.returncode,
