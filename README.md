@@ -63,7 +63,7 @@ RepoWiki respects `.gitignore` and `.repowikiignore` during scans. It also skips
 - **Cross-linked pages**: a backticked symbol or file path that matches another wiki page becomes a link to it, as a relative `.md` link in Markdown and as in-page navigation in the HTML export. Fenced code blocks stay untouched, and a name defined on several pages links to the first one.
 - **Symbol index**: a global index page collects every key symbol the analysis documents, grouped by kind and then by module, with each entry linking back to the module page that owns it. A project with no documented symbols skips the page.
 - **Test map**: a page that lists, for each source file, the test files that import it and the names they pull from it, plus the source files no test imports and the test files that reach no product code at all. `repowiki testmap` exposes the same analysis in text or JSON, with `--check` exit codes for CI. Deterministic, like the call and data-flow views: "untested" here means "nothing imports it from a test", which is where to look, not a coverage claim.
-- **Static callers**: `repowiki callers` answers which functions directly call a Python symbol, using the same-file, `self.` method and explicit-import rules of the deterministic call graph. Ambiguous bare names must be qualified, and CLI queries see the complete graph rather than the Mermaid rendering budget.
+- **Static callers**: `repowiki callers` answers which functions call a Python symbol, using the same-file, `self.` method and explicit-import rules of the deterministic call graph. Add `--transitive` (optionally with `--depth N`) to reach indirect callers, sorted by shortest hop count and carrying one shortest witness path each. Ambiguous bare names must be qualified, and CLI queries see the complete graph rather than the Mermaid rendering budget.
 - **Static call path**: `repowiki callpath` follows that same call graph from one function to another and prints one stable shortest route. Indexed definitions with no route return `null` instead of an error, so an honest "no path" is distinguishable from an unknown symbol. It reports scanner-resolved calls, not runtime dispatch.
 - **Offline symbol search**: `repowiki symbols` finds Python classes, functions and class methods by a case-insensitive name substring, with signatures and exact source line ranges. Filter by kind or cap the result count; JSON includes the total and whether it was truncated. No LLM calls.
 - **Relative import check**: `repowiki relative-imports` finds explicit Python relative imports whose local module target is missing, with source lines and CI exit codes. It accepts empty modules and namespace packages without executing the repository.
@@ -105,13 +105,21 @@ repowiki trace . src/repowiki/core/graph.py src/repowiki/core/models.py --format
 
 `trace` follows imports from the source file to the target file and returns one shortest chain. Use paths relative to the repository root. It makes no LLM calls and sees only the imports the static scan resolves. With `--format json`, `path` and `hops` are `null` when both files are indexed but no chain is found. An unindexed endpoint is a usage error. If the scan is partial, the warning goes to stderr so stdout remains JSON.
 
-### Find direct static callers
+### Find static callers
 
 ```bash
 repowiki callers . src/repowiki/core/graph.py:shortest_import_path --format json
 ```
 
-`callers` uses the deterministic Python call graph rather than the file-level import graph. Pass `file.py:function` or `file.py:Class.method` when a bare name is defined more than once. JSON contains the resolved `symbol` and a sorted `callers` array. An indexed symbol with no callers returns an empty list; unknown symbols and ambiguous names are usage errors. The analysis covers same-file calls, `self.` methods and explicit `from x import f` calls, not dynamic dispatch or arbitrary attributes. CLI queries use the complete graph, not the capped Mermaid rendering.
+`callers` uses the deterministic Python call graph rather than the file-level import graph. Pass `file.py:function` or `file.py:Class.method` when a bare name is defined more than once. By default only direct callers are listed: JSON contains the resolved `symbol` and a sorted `callers` array. An indexed symbol with no callers returns an empty list; unknown symbols and ambiguous names are usage errors. The analysis covers same-file calls, `self.` methods and explicit `from x import f` calls, not dynamic dispatch or arbitrary attributes. CLI queries use the complete graph, not the capped Mermaid rendering.
+
+Add `--transitive` to follow calls through intermediate functions:
+
+```bash
+repowiki callers . src/repowiki/core/callgraph.py:_collect_defs --transitive --depth 2 --format json
+```
+
+In transitive mode JSON `callers` becomes an array of `{caller, hops, path}` entries, ordered by shortest `hops` and then caller id. `path` is one shortest call chain from the caller to the queried symbol, picking the alphabetically first next hop on ties, so cycles and longer branches cannot take over the witness. Text mode prints the hop count, caller, and witness path for each match. `--depth N` limits results to N hops and requires `--transitive`; without it the walk reaches every caller. The queried symbol is never listed as its own caller, an indexed symbol with no reachable callers returns an empty list, and the default direct text and JSON output is byte-for-byte unchanged. Partial scans still warn on stderr so JSON on stdout stays clean.
 
 ### Trace a static call path
 
