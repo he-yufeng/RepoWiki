@@ -187,6 +187,24 @@ def check_installed_trace(wheel):
                 },
             ],
         }
+        callees_transitive = subprocess.run(
+            [str(cli), "callees", str(repo), f"{middle}:wrapper", "--transitive", "--format", "json"],
+            cwd=work, env=env, capture_output=True, text=True, encoding="utf-8", check=True, timeout=20,
+        )
+        assert not callees_transitive.stderr
+        assert json.loads(callees_transitive.stdout) == {
+            "symbol": f"{middle}:wrapper",
+            "callees": [
+                {
+                    "callee": f"{middle}:evaluate", "hops": 1,
+                    "path": [f"{middle}:wrapper", f"{middle}:evaluate"],
+                },
+                {
+                    "callee": f"{leaf}:score", "hops": 2,
+                    "path": [f"{middle}:wrapper", f"{middle}:evaluate", f"{leaf}:score"],
+                },
+            ],
+        }
         callpath_result = subprocess.run(
             [str(cli), "callpath", str(repo), f"{middle}:evaluate", f"{leaf}:score", "--format", "json"],
             cwd=work, env=env, capture_output=True, text=True, encoding="utf-8", check=True, timeout=20,
@@ -293,6 +311,7 @@ def check_installed_trace(wheel):
                       "hotspotsExit": hotspots_result.returncode,
                       "callersExit": callers_result.returncode,
                       "callersTransitiveExit": callers_transitive.returncode,
+                      "calleesTransitiveExit": callees_transitive.returncode,
                       "callpathExit": callpath_result.returncode,
                       "callpathNoRouteExit": no_route.returncode, "symbolsExit": symbols_result.returncode,
                       "testmapExit": testmap_result.returncode,

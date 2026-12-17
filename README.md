@@ -64,6 +64,7 @@ RepoWiki respects `.gitignore` and `.repowikiignore` during scans. It also skips
 - **Symbol index**: a global index page collects every key symbol the analysis documents, grouped by kind and then by module, with each entry linking back to the module page that owns it. A project with no documented symbols skips the page.
 - **Test map**: a page that lists, for each source file, the test files that import it and the names they pull from it, plus the source files no test imports and the test files that reach no product code at all. `repowiki testmap` exposes the same analysis in text or JSON, with `--check` exit codes for CI. Deterministic, like the call and data-flow views: "untested" here means "nothing imports it from a test", which is where to look, not a coverage claim.
 - **Static callers**: `repowiki callers` answers which functions call a Python symbol, using the same-file, `self.` method and explicit-import rules of the deterministic call graph. Add `--transitive` (optionally with `--depth N`) to reach indirect callers, sorted by shortest hop count and carrying one shortest witness path each. Ambiguous bare names must be qualified, and CLI queries see the complete graph rather than the Mermaid rendering budget.
+- **Static callees**: `repowiki callees` answers which functions a Python symbol calls, using the same deterministic graph. Direct mode lists only immediate callees; `--transitive` (with optional `--depth N`) lists every reachable callee nearest first with a shortest witness path from the queried symbol to each one. It is the forward counterpart of `callers`, not a claim about runtime dispatch.
 - **Static call path**: `repowiki callpath` follows that same call graph from one function to another and prints one stable shortest route. Indexed definitions with no route return `null` instead of an error, so an honest "no path" is distinguishable from an unknown symbol. It reports scanner-resolved calls, not runtime dispatch.
 - **Offline symbol search**: `repowiki symbols` finds Python classes, functions and class methods by a case-insensitive name substring, with signatures and exact source line ranges. Filter by kind or cap the result count; JSON includes the total and whether it was truncated. No LLM calls.
 - **Relative import check**: `repowiki relative-imports` finds explicit Python relative imports whose local module target is missing, with source lines and CI exit codes. It accepts empty modules and namespace packages without executing the repository.
@@ -120,6 +121,14 @@ repowiki callers . src/repowiki/core/callgraph.py:_collect_defs --transitive --d
 ```
 
 In transitive mode JSON `callers` becomes an array of `{caller, hops, path}` entries, ordered by shortest `hops` and then caller id. `path` is one shortest call chain from the caller to the queried symbol, picking the alphabetically first next hop on ties, so cycles and longer branches cannot take over the witness. Text mode prints the hop count, caller, and witness path for each match. `--depth N` limits results to N hops and requires `--transitive`; without it the walk reaches every caller. The queried symbol is never listed as its own caller, an indexed symbol with no reachable callers returns an empty list, and the default direct text and JSON output is byte-for-byte unchanged. Partial scans still warn on stderr so JSON on stdout stays clean.
+
+### Find static callees
+
+```bash
+repowiki callees . src/repowiki/core/callgraph.py:transitive_callers --transitive --depth 2 --format json
+```
+
+`callees` resolves the symbol with the same rules as `callers`. Direct JSON contains a sorted `callees` array; transitive mode returns `{callee, hops, path}` entries, ordered by shortest `hops` and then callee id. Each `path` starts at the queried symbol and ends at that callee, choosing the alphabetically first next hop on ties, so cycles and longer branches cannot take over the witness. `--depth N` requires `--transitive`; the queried symbol is never listed as its own callee, and partial scan warnings stay on stderr so stdout remains JSON.
 
 ### Trace a static call path
 
