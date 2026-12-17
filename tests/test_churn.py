@@ -39,6 +39,17 @@ def test_file_churn_swallows_git_failures() -> None:
         assert file_churn("/tmp/nope") == (Counter(), 0)
 
 
+def test_file_churn_passes_since_to_git_log() -> None:
+    with patch("repowiki.core.churn.subprocess.run", return_value=_git("")) as run:
+        file_churn("/tmp/whatever", since="2026-12-01T00:00:00Z")
+    command = run.call_args.args[0]
+    assert "--since=2026-12-01T00:00:00Z" in command
+
+    with patch("repowiki.core.churn.subprocess.run", return_value=_git("")) as run:
+        file_churn("/tmp/whatever")
+    assert not any(arg.startswith("--since") for arg in run.call_args.args[0])
+
+
 def test_module_hotspots_respects_the_commit_floor() -> None:
     churn = Counter({"alpha/core.py": 30, "beta/runner.py": 20})
     # a depth-1 clone has nothing to rank: every file touched exactly once

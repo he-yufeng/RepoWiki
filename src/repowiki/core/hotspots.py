@@ -8,11 +8,45 @@ graph, so no LLM calls.
 
 from __future__ import annotations
 
+import re
 from dataclasses import dataclass, field
+from datetime import datetime, timedelta, timezone
 
 from repowiki.core.churn import MIN_CHURN_COMMITS, file_churn
 from repowiki.core.github_history import MAX_GITHUB_FILES, file_commit_counts
 from repowiki.core.graph import DependencyGraph
+
+_SINCE_DAYS_RE = re.compile(r"^([1-9]\d*)d$")
+_SINCE_DATE_RE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
+_SINCE_TIMESTAMP_RE = re.compile(r"^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z$")
+
+
+def normalize_since(value: str, *, now: datetime | None = None) -> str:
+    """Normalize YYYY-MM-DD, a day window such as 30d, or a UTC timestamp."""
+    text = value.strip()
+    match = _SINCE_DAYS_RE.fullmatch(text)
+    if match:
+        reference = now or datetime.now(timezone.utc)
+        if reference.tzinfo is None:
+            reference = reference.replace(tzinfo=timezone.utc)
+        else:
+            reference = reference.astimezone(timezone.utc)
+        cutoff = reference - timedelta(days=int(match.group(1)))
+    else:
+        try:
+            if _SINCE_DATE_RE.fullmatch(text):
+                cutoff = datetime.strptime(text, "%Y-%m-%d").replace(tzinfo=timezone.utc)
+            elif _SINCE_TIMESTAMP_RE.fullmatch(text):
+                cutoff = datetime.strptime(text, "%Y-%m-%dT%H:%M:%SZ").replace(
+                    tzinfo=timezone.utc
+                )
+            else:
+                raise ValueError
+        except ValueError as error:
+            raise ValueError(
+                "expected YYYY-MM-DD, an ISO UTC timestamp, or a day window such as 30d"
+            ) from error
+    return cutoff.strftime("%Y-%m-%dT%H:%M:%SZ")
 
 
 @dataclass
@@ -39,6 +73,7 @@ class HotspotReport:
     entries: list[HotspotEntry] = field(default_factory=list)
     source: str | None = None
     queried_files: int = 0
+    since: str | None = None
 
     @property
     def available(self) -> bool:
@@ -51,16 +86,19 @@ def build_hotspot_report(
     limit: int = 20,
     github_repo: tuple[str, str] | None = None,
     token: str | None = None,
+    since: str | None = None,
 ) -> HotspotReport:
     """rank scanned files by touches * (1 + direct importers).
 
     Only files in the scanned import graph are ranked, so unsupported or
     ignored files never pad the list. Ties break on touches, then path. With
     thin local history and `github_repo`, the top files by direct importers
-    get one bounded GitHub commits request each instead.
+    get one bounded GitHub commits request each instead. `since` restricts
+    both local and GitHub counts to one normalized UTC window.
     """
-    churn, commits = file_churn(root)
-    report = HotspotReport(root=root, commits=commits)
+    since_value = normalize_since(since) if since is not None else None
+    churn, commits = file_churn(root, since=since_value)
+    report = HotspotReport(root=root, commits=commits, since=since_value)
     if commits >= MIN_CHURN_COMMITS:
         indexed = set(graph.graph.nodes)
         entries: list[HotspotEntry] = []
@@ -89,7 +127,9 @@ def build_hotspot_report(
     )[:MAX_GITHUB_FILES]
     if not candidates:
         return report
-    counts = file_commit_counts(github_repo[0], github_repo[1], candidates, token=token)
+    counts = file_commit_counts(
+        github_repo[0], github_repo[1], candidates, since=since_value, token=token
+    )
     if counts is None:
         return report
     entries = []

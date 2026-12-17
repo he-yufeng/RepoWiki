@@ -21,14 +21,18 @@ _TIMEOUT = 10  # seconds for the single git log pass; warm repos answer in ms
 MIN_CHURN_COMMITS = 10  # below this the ranking is a coin flip, so show nothing
 
 
-def file_churn(root: str) -> tuple[Counter[str], int]:
+def file_churn(root: str, *, since: str | None = None) -> tuple[Counter[str], int]:
     """(touches per path, commits scanned) for root; empty on any failure."""
+    command = [
+        "git", "-c", "core.quotepath=false", "-C", root,
+        "log", "-n", str(_LOG_COMMITS),
+    ]
+    if since is not None:
+        command.append(f"--since={since}")
+    command += ["--name-only", "--pretty=format:%x00"]
     try:
         out = subprocess.run(
-            [
-                "git", "-c", "core.quotepath=false", "-C", root,
-                "log", "-n", str(_LOG_COMMITS), "--name-only", "--pretty=format:%x00",
-            ],
+            command,
             capture_output=True, text=True, encoding="utf-8", errors="replace",
             timeout=_TIMEOUT,
         )

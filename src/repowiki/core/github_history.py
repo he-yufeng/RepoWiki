@@ -28,6 +28,7 @@ def file_commit_counts(
     repo: str,
     paths: list[str],
     *,
+    since: str | None = None,
     token: str | None = None,
     timeout: float = _REQUEST_TIMEOUT,
     opener=urlopen,
@@ -37,7 +38,8 @@ def file_commit_counts(
     Each file costs one request: `per_page=1` plus the last page in the Link
     header gives the total without paging. Any failed request returns None so
     a partial count never turns into a ranking. The token, when present, goes
-    into the request header only and is never logged.
+    into the request header only and is never logged. `since` narrows the
+    count to commits at or after that ISO 8601 UTC timestamp.
     """
     counts: dict[str, int] = {}
     for path in paths:
@@ -45,6 +47,8 @@ def file_commit_counts(
             f"https://api.github.com/repos/{owner}/{repo}/commits"
             f"?path={quote(path, safe='')}&per_page=1"
         )
+        if since is not None:
+            url += f"&since={quote(since, safe='')}"
         request = Request(url, headers={"Accept": "application/vnd.github+json"})
         request.add_header("User-Agent", "repowiki")
         if token:
