@@ -658,26 +658,35 @@ def _github_origin(repo: str) -> tuple[str, str] | None:
     is_flag=True,
     help="With thin local history, count commits through the origin's GitHub API (bounded).",
 )
-def churn_hotspots(repo: str, limit: int, fmt: str, github_history: bool):
+@click.option(
+    "--since",
+    metavar="WINDOW",
+    help="Only count commits since YYYY-MM-DD or a day window such as 30d.",
+)
+def churn_hotspots(repo: str, limit: int, fmt: str, github_history: bool, since: str | None):
     """Rank files by commit churn weighted by direct importers.
 
     A file that changes often is likely to break next; a file that many
     modules import is expensive when it does. The score multiplies the two
     so stable foundations and noisy docs do not crowd the list. Needs at
     least 10 commits of local history; --github-history asks the origin's
-    GitHub API for up to 10 files when that history is missing. Zero LLM
-    calls either way.
+    GitHub API for up to 10 files when that history is missing. --since
+    limits both sources to the same UTC window. Zero LLM calls either way.
     """
     import json
 
     from repowiki.core.churn import MIN_CHURN_COMMITS
-    from repowiki.core.hotspots import build_hotspot_report
+    from repowiki.core.hotspots import build_hotspot_report, normalize_since
 
+    try:
+        since_value = normalize_since(since) if since is not None else None
+    except ValueError as error:
+        raise click.UsageError(f"invalid --since value {since!r}: {error}") from error
     graph, report = _scan_import_graph(repo)
     github_repo = _github_origin(repo) if github_history else None
     token = os.environ.get("GITHUB_TOKEN") or os.environ.get("GH_TOKEN")
     hotspots = build_hotspot_report(
-        repo, graph, limit=limit, github_repo=github_repo, token=token
+        repo, graph, limit=limit, github_repo=github_repo, token=token, since=since_value
     )
     if fmt == "json":
         payload = {
@@ -695,6 +704,8 @@ def churn_hotspots(repo: str, limit: int, fmt: str, github_history: bool):
                 for entry in hotspots.entries
             ],
         }
+        if hotspots.since is not None:
+            payload["since"] = hotspots.since
         if hotspots.source == "github":
             payload["queried_files"] = hotspots.queried_files
         if report.partial:
@@ -702,10 +713,11 @@ def churn_hotspots(repo: str, limit: int, fmt: str, github_history: bool):
         click.echo(json.dumps(payload, ensure_ascii=False))
         return
 
+    window = f" since {hotspots.since}" if hotspots.since is not None else ""
     if not hotspots.available:
         click.echo(
             f"History is too thin for a stable ranking: {hotspots.commits} commits "
-            f"scanned; hotspots need at least {MIN_CHURN_COMMITS}."
+            f"scanned{window}; hotspots need at least {MIN_CHURN_COMMITS}."
         )
         if github_history:
             if github_repo is None:
@@ -719,11 +731,11 @@ def churn_hotspots(repo: str, limit: int, fmt: str, github_history: bool):
     if hotspots.source == "github":
         click.echo(
             f"{len(hotspots.entries)} hotspot(s) from GitHub commit counts for "
-            f"{hotspots.queried_files} files (score = touches * (1 + direct importers)):"
+            f"{hotspots.queried_files} files{window} (score = touches * (1 + direct importers)):"
         )
     else:
         click.echo(
-            f"{len(hotspots.entries)} hotspot(s) across {hotspots.commits} commits "
+            f"{len(hotspots.entries)} hotspot(s) across {hotspots.commits} commits{window} "
             f"(score = touches * (1 + direct importers)):"
         )
     for entry in hotspots.entries:

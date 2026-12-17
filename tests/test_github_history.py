@@ -72,6 +72,22 @@ def test_the_token_is_sent_when_present():
     assert request.headers.get("Authorization") == "Bearer secret"
 
 
+def test_since_is_added_to_the_commits_query():
+    captured = []
+
+    counts = file_commit_counts(
+        "acme", "repo", ["src/app.py"], since="2026-12-01T00:00:00Z",
+        opener=_opener([{"sha": "x"}], {"Link": '<https://api.github.com/x?page=4>; rel="last"'}, captured),
+    )
+
+    assert counts == {"src/app.py": 4}
+    request, _ = captured[0]
+    assert request.full_url == (
+        "https://api.github.com/repos/acme/repo/commits"
+        "?path=src%2Fapp.py&per_page=1&since=2026-12-01T00%3A00%3A00Z"
+    )
+
+
 def test_a_failed_request_returns_none():
     def fail(request, timeout=None):
         raise HTTPError(request.full_url, 403, "rate limited", {}, None)
