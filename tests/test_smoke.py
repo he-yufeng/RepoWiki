@@ -44,6 +44,7 @@ def check_installed_trace(wheel):
             "core/dataflow.py",
             "core/symbols.py",
             "core/relative_imports.py",
+            "server/routers/wiki.py",
         ):
             assert (package / source).read_bytes() == archive.read(f"repowiki/{source}")
     cli = Path(sysconfig.get_path("scripts")) / ("repowiki.exe" if os.name == "nt" else "repowiki")
@@ -303,6 +304,51 @@ def check_installed_trace(wheel):
                 "target": "packages/service/src/service/missing", "reason": "not_found",
             }],
         }
+
+        from fastapi.testclient import TestClient
+
+        from repowiki.core.cache import Cache
+        from repowiki.core.models import FileInfo, ProjectContext
+        from repowiki.server import app as app_module
+        from repowiki.server.models import ProjectInfo
+
+        project_context = ProjectContext(
+            name="wheel-fixture",
+            root=str(repo),
+            files=[
+                FileInfo(
+                    path=name,
+                    size=len(text),
+                    language="python",
+                    lines=len(text.splitlines()),
+                    content=text,
+                )
+                for name, text in files.items()
+            ],
+        )
+        app_module.Cache = lambda: Cache(Path(work) / "cache.db")
+        app_module._projects["wheel-fixture"] = {
+            "info": ProjectInfo(id="wheel-fixture", name="wheel-fixture", status="done"),
+            "wiki": None,
+            "project": project_context,
+            "progress": [],
+        }
+        with TestClient(app_module.create_app(static_dir=package / "server/static")) as client:
+            calls_result = client.get(
+                "/api/project/wheel-fixture/calls", params={"symbol": f"{middle}:evaluate"}
+            )
+        assert calls_result.status_code == 200
+        assert calls_result.json() == {
+            "symbol": f"{middle}:evaluate",
+            "callers": [f"{middle}:wrapper"],
+            "callees": [f"{leaf}:score"],
+        }
+        app_module._projects.clear()
+        static_ui_has_calls = any(
+            "Call relations" in asset.read_text(encoding="utf-8", errors="ignore")
+            for asset in (package / "server/static/assets").glob("*.js")
+        )
+        assert static_ui_has_calls
     print(json.dumps({"traceExit": result.returncode, "impactExit": impact.returncode,
                       "acyclicCheckExit": acyclic.returncode, "cycleCheckExit": cyclic.returncode,
                       "importCheckExit": checked.returncode, "importRulesExit": rules_result.returncode,
@@ -316,6 +362,7 @@ def check_installed_trace(wheel):
                       "callpathNoRouteExit": no_route.returncode, "symbolsExit": symbols_result.returncode,
                       "testmapExit": testmap_result.returncode,
                       "relativeCleanExit": relative_clean.returncode, "relativeBrokenExit": relative_broken.returncode,
+                      "callsApiExit": calls_result.status_code, "staticUiHasCallRelations": static_ui_has_calls,
                       "version": repowiki.__version__, "wheelSha256": hashlib.sha256(wheel.read_bytes()).hexdigest(),
                       "packageRoot": str(package)}))
 

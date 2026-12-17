@@ -178,6 +178,21 @@ export async function getSymbols(projectId: string): Promise<SymbolsResponse> {
   return res.json();
 }
 
+export interface CallRelations {
+  symbol: string;
+  callers: string[];
+  callees: string[];
+  error?: string;
+  candidates?: string[];
+}
+
+export async function getCallRelations(projectId: string, symbol: string): Promise<CallRelations> {
+  const res = await fetch(`${BASE}/project/${projectId}/calls?symbol=${encodeURIComponent(symbol)}`, {
+    headers: getHeaders(),
+  });
+  return res.json();
+}
+
 export interface ModuleCard {
   name: string;
   purpose: string;

@@ -6,6 +6,7 @@ import FileView from "./pages/FileView";
 import MapView from "./pages/MapView";
 import CardsView from "./pages/CardsView";
 import SymbolsView from "./pages/SymbolsView";
+import CallsView from "./pages/CallsView";
 import DiffView from "./pages/DiffView";
 
 export default function App() {
@@ -19,6 +20,7 @@ export default function App() {
         <Route path="/project/:id/map" element={<MapView />} />
         <Route path="/project/:id/cards" element={<CardsView />} />
         <Route path="/project/:id/symbols" element={<SymbolsView />} />
+        <Route path="/project/:id/calls" element={<CallsView />} />
         <Route path="/project/:id/diff" element={<DiffView />} />
       </Routes>
     </BrowserRouter>
