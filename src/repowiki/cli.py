@@ -408,6 +408,92 @@ def static_callers(repo: str, symbol: str, transitive: bool, depth: int | None, 
             click.echo(f"  {caller}")
 
 
+@cli.command(name="callees")
+@click.argument("repo", type=click.Path(exists=True, file_okay=False))
+@click.argument("symbol")
+@click.option(
+    "--transitive",
+    is_flag=True,
+    help="Also list indirect callees; each reachable callee reports one shortest witness path.",
+)
+@click.option(
+    "--depth",
+    type=click.IntRange(min=1),
+    help="With --transitive, only include callees within this many hops.",
+)
+@click.option("--format", "fmt", type=click.Choice(["text", "json"]), default="text", show_default=True)
+def static_callees(repo: str, symbol: str, transitive: bool, depth: int | None, fmt: str):
+    """List static callees of file.py:func or file.py:Class.method.
+
+    Without --transitive, only direct callees are listed. With --transitive,
+    every callee reachable from the symbol is listed nearest first with one
+    shortest witness path from the symbol to that callee; --depth bounds it.
+    """
+    import json
+
+    if depth is not None and not transitive:
+        raise click.UsageError("--depth requires --transitive")
+
+    from repowiki.core.callgraph import build_call_graph, transitive_callees
+    from repowiki.core.models import ProjectContext, ScanReport
+    from repowiki.core.scanner import scan_directory
+
+    report = ScanReport()
+    files = scan_directory(repo, report=report)
+    project = ProjectContext(name=repo, root=repo, files=files)
+    edges, nodes = build_call_graph(project, cap=False)
+    if report.partial:
+        click.echo(f"Partial coverage: {report.summary_line()}", err=True)
+
+    symbol = symbol.replace("\\", "/")
+    matches = _match_call_nodes(nodes, symbol)
+    if not matches:
+        raise click.UsageError(f"Symbol not found in the scanned Python call graph: {symbol}")
+    if len(matches) > 1:
+        candidates = ", ".join(sorted(matches))
+        raise click.UsageError(f"Symbol is ambiguous; use a qualified node: {candidates}")
+    selected = matches[0]
+
+    if transitive:
+        chains = transitive_callees(edges, selected, max_depth=depth)
+        if fmt == "json":
+            payload = {
+                "symbol": selected,
+                "callees": [
+                    {"callee": callee, "hops": len(path) - 1, "path": path}
+                    for callee, path in chains
+                ],
+            }
+            if report.partial:
+                payload["partial_coverage"] = report.summary_line()
+            click.echo(json.dumps(payload, ensure_ascii=False))
+            return
+        scope = f" within {depth} hop(s)" if depth is not None else ""
+        if not chains:
+            click.echo(f"No static callees for {selected}{scope} in the scanned Python call graph.")
+            return
+        click.echo(f"Transitive static callees of {selected}{scope} (nearest first):")
+        for callee, path in chains:
+            click.echo(f"  {len(path) - 1}  {callee}")
+            click.echo(f"     {' -> '.join(path)}")
+        return
+
+    callees = sorted(edges.get(selected, set()))
+
+    if fmt == "json":
+        payload = {"symbol": selected, "callees": callees}
+        if report.partial:
+            payload["partial_coverage"] = report.summary_line()
+        click.echo(json.dumps(payload, ensure_ascii=False))
+        return
+    if not callees:
+        click.echo(f"No static callees for {selected} in the scanned Python call graph.")
+    else:
+        click.echo(f"Direct static callees of {selected}:")
+        for callee in callees:
+            click.echo(f"  {callee}")
+
+
 @cli.command(name="callpath")
 @click.argument("repo", type=click.Path(exists=True, file_okay=False))
 @click.argument("source")

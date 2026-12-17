@@ -190,6 +190,23 @@ def transitive_callers(
     return sorted(callers, key=lambda item: (len(item[1]), item[0]))
 
 
+def transitive_callees(
+    edges: dict[str, set[str]], source: str, *, max_depth: int | None = None,
+) -> list[tuple[str, list[str]]]:
+    """Return callees reachable from source through calls, nearest first.
+
+    Each callee comes with one shortest witness path from source to that
+    callee. Ties keep the same alphabetical next-hop rule as callers, cycles
+    are traversed once, and source itself is never returned.
+    """
+    reverse_edges: dict[str, set[str]] = {}
+    for caller, callees in edges.items():
+        for callee in callees:
+            reverse_edges.setdefault(callee, set()).add(caller)
+    chains = transitive_callers(reverse_edges, source, max_depth=max_depth)
+    return [(callee, list(reversed(path))) for callee, path in chains]
+
+
 def _mermaid_id(node_id: str) -> str:
     return "n_" + "".join(ch if ch.isalnum() else "_" for ch in node_id)
 
