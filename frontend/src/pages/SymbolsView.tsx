@@ -3,6 +3,7 @@ import { Link, useNavigate, useParams } from "react-router-dom";
 import { getSymbols } from "../lib/api";
 import type { SymbolEntry } from "../lib/api";
 import { useWikiStore } from "../stores/wiki";
+import { callsPath } from "../lib/navigation.mts";
 
 export default function SymbolsView() {
   const { id } = useParams<{ id: string }>();
@@ -101,26 +102,34 @@ export default function SymbolsView() {
             ) : (
               <div className="space-y-2">
                 {filtered.map((symbol) => (
-                  <button
-                    key={`${symbol.kind}:${symbol.module}:${symbol.name}`}
-                    onClick={() => openModule(symbol.page_id)}
-                    className="w-full rounded-lg border border-slate-200 px-4 py-3 text-left hover:border-slate-300 hover:shadow-sm transition"
-                  >
-                    <span className="flex flex-wrap items-center gap-2">
-                      <code className="font-mono text-sm font-semibold text-slate-800">
-                        {symbol.name}
-                      </code>
-                      <span className="text-[10px] font-medium uppercase tracking-wide text-slate-600 bg-slate-100 rounded px-1.5 py-0.5">
-                        {symbol.kind}
+                  <div key={`${symbol.kind}:${symbol.module}:${symbol.name}`} className="flex items-stretch gap-2">
+                    <button
+                      onClick={() => openModule(symbol.page_id)}
+                      className="flex-1 rounded-lg border border-slate-200 px-4 py-3 text-left hover:border-slate-300 hover:shadow-sm transition"
+                    >
+                      <span className="flex flex-wrap items-center gap-2">
+                        <code className="font-mono text-sm font-semibold text-slate-800">
+                          {symbol.name}
+                        </code>
+                        <span className="text-[10px] font-medium uppercase tracking-wide text-slate-600 bg-slate-100 rounded px-1.5 py-0.5">
+                          {symbol.kind}
+                        </span>
+                        <span className="font-mono text-xs text-blue-600">{symbol.module}</span>
                       </span>
-                      <span className="font-mono text-xs text-blue-600">{symbol.module}</span>
-                    </span>
-                    {symbol.description && (
-                      <span className="mt-1 block text-sm text-slate-600">
-                        {symbol.description}
-                      </span>
-                    )}
-                  </button>
+                      {symbol.description && (
+                        <span className="mt-1 block text-sm text-slate-600">
+                          {symbol.description}
+                        </span>
+                      )}
+                    </button>
+                    <Link
+                      to={callsPath(id ?? "", symbol.name)}
+                      aria-label={`View callers and callees of ${symbol.name}`}
+                      className="flex items-center rounded-lg border border-slate-200 px-4 text-sm text-blue-600 hover:border-blue-300 hover:bg-blue-50"
+                    >
+                      calls
+                    </Link>
+                  </div>
                 ))}
               </div>
             )}

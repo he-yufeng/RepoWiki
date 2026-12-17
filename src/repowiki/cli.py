@@ -314,12 +314,9 @@ def trace_imports(repo: str, source: str, target: str, fmt: str):
 
 def _match_call_nodes(nodes, symbol: str) -> list[str]:
     """Match a qualified node, unique short name, or unique method name."""
-    matches = [node for node in nodes if node == symbol]
-    if not matches and ":" not in symbol:
-        matches = [node for node in nodes if node.split(":", 1)[1] == symbol]
-        if not matches:
-            matches = [node for node in nodes if node.rsplit(".", 1)[-1] == symbol]
-    return matches
+    from repowiki.core.callgraph import match_call_nodes
+
+    return match_call_nodes(nodes, symbol)
 
 
 @cli.command(name="callers")

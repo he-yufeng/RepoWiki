@@ -41,7 +41,8 @@ jobs:
       - name: Verify the installed wheel
         run: |
           python -m venv "$RUNNER_TEMP/rw-wheel-check"
-          "$RUNNER_TEMP/rw-wheel-check/bin/python" -m pip install dist/*.whl
+          WHEEL=(dist/*.whl)
+          "$RUNNER_TEMP/rw-wheel-check/bin/python" -m pip install "${WHEEL}[web]"
           "$RUNNER_TEMP/rw-wheel-check/bin/python" -I tests/test_smoke.py dist/*.whl
           python - <<'PY'
           import glob, zipfile

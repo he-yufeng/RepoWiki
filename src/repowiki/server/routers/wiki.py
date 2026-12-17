@@ -85,6 +85,33 @@ async def get_symbols(project_id: str):
     }
 
 
+@router.get("/project/{project_id}/calls")
+async def get_call_relations(project_id: str, symbol: str):
+    """get direct static callers and callees for one indexed Python symbol."""
+    from repowiki.core.callgraph import build_call_graph, match_call_nodes
+
+    projects = get_projects()
+    proj = projects.get(project_id)
+    if not proj or not proj.get("project"):
+        return {"error": "Project not ready"}
+
+    edges, nodes = build_call_graph(proj["project"], cap=False)
+    matches = match_call_nodes(nodes, symbol.replace("\\", "/"))
+    if not matches:
+        return {"error": f"Symbol not found in the scanned Python call graph: {symbol}"}
+    if len(matches) > 1:
+        return {
+            "error": "Symbol is ambiguous; use a qualified node",
+            "candidates": sorted(matches),
+        }
+    selected = matches[0]
+    return {
+        "symbol": selected,
+        "callers": sorted(source for source, targets in edges.items() if selected in targets),
+        "callees": sorted(edges.get(selected, set())),
+    }
+
+
 @router.get("/project/{project_id}/cards")
 async def get_cards(project_id: str):
     """get the structured knowledge cards (same data the cards page renders)."""

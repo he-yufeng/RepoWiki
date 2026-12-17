@@ -171,6 +171,16 @@ def build_call_edges(project: ProjectContext, *, cap: bool = True) -> dict[str, 
     return build_call_graph(project, cap=cap)[0]
 
 
+def match_call_nodes(nodes: set[str], symbol: str) -> list[str]:
+    """Match a qualified node, unique short name, or unique method name."""
+    matches = [node for node in nodes if node == symbol]
+    if not matches and ":" not in symbol:
+        matches = [node for node in nodes if node.split(":", 1)[1] == symbol]
+        if not matches:
+            matches = [node for node in nodes if node.rsplit(".", 1)[-1] == symbol]
+    return matches
+
+
 def transitive_callers(
     edges: dict[str, set[str]], target: str, *, max_depth: int | None = None,
 ) -> list[tuple[str, list[str]]]:
