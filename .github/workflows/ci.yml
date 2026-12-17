@@ -111,5 +111,5 @@ jobs:
       - name: Check the installed wheel
         run: |
           python -m venv "$RUNNER_TEMP/rw-wheel-check"
-          "$RUNNER_TEMP/rw-wheel-check/bin/python" -m pip install dist/*.whl
+          "$RUNNER_TEMP/rw-wheel-check/bin/python" -m pip install 'dist/*.whl[web]'
           "$RUNNER_TEMP/rw-wheel-check/bin/python" -I tests/test_smoke.py dist/*.whl
