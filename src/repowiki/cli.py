@@ -893,6 +893,97 @@ def import_impact(repo: str, file_path: str, depth: int | None, fmt: str):
             click.echo(f"  {distance}  {path}")
 
 
+@cli.command(name="affected-tests")
+@click.argument("repo", type=click.Path(exists=True, file_okay=False))
+@click.argument("files", nargs=-1, metavar="[FILE]...")
+@click.option("--diff", "refspec", metavar="REFSPEC", help="Take changed paths from a git refspec instead of FILE arguments.")
+@click.option("--depth", type=click.IntRange(min=1), help="Only consider test importers within this many hops.")
+@click.option("--format", "fmt", type=click.Choice(["text", "json"]), default="text", show_default=True)
+def affected_tests(repo: str, files: tuple[str, ...], refspec: str | None, depth: int | None, fmt: str):
+    """List test files affected through the static import graph.
+
+    Pass repo-relative FILE paths or a git REFSPEC (for example
+    main...HEAD) to select changed files. Only resolved imports are followed;
+    dynamic imports and test runners that discover tests by convention are
+    outside this graph.
+    """
+    import json
+
+    from repowiki.core.affected import build_affected_report
+    from repowiki.core.diff import diff_files
+
+    if _is_url(repo):
+        raise click.UsageError("affected-tests works on local directories only, not URLs")
+    if files and refspec is not None:
+        raise click.UsageError("FILE arguments and --diff are mutually exclusive")
+    if not files and refspec is None:
+        raise click.UsageError("affected-tests requires FILE arguments or --diff REFSPEC")
+
+    graph, report = _scan_import_graph(repo)
+    if refspec is not None:
+        try:
+            changes = diff_files(repo, refspec)
+        except Exception as exc:
+            raise click.UsageError(f"cannot diff '{refspec}' in {repo}: {exc}") from exc
+    else:
+        changes = []
+        seen = set()
+        for raw in files:
+            normalized = raw.replace("\\", "/")
+            if normalized.startswith("./"):
+                normalized = normalized[2:]
+            if normalized in seen:
+                continue
+            seen.add(normalized)
+            changes.append(("M", normalized, ""))
+
+    result = build_affected_report(graph, changes, max_depth=depth)
+    if fmt == "json":
+        payload = {
+            "root": repo,
+            "changed": [
+                {
+                    "path": entry.path,
+                    "change": entry.change,
+                    **({"old_path": entry.old_path} if entry.old_path else {}),
+                    "tests": [{"path": hit.path, "hops": hit.hops} for hit in entry.tests],
+                }
+                for entry in result.changed
+            ],
+            "tests": result.tests,
+            "unindexed": result.unindexed,
+        }
+        if report.partial:
+            payload["partial_coverage"] = report.summary_line()
+        click.echo(json.dumps(payload, ensure_ascii=False))
+        return
+
+    if not result.changed and not result.unindexed:
+        click.echo("No changed paths.")
+        return
+    for entry in result.changed:
+        label = f"{entry.old_path} -> {entry.path}" if entry.old_path else entry.path
+        click.echo(f"{label} [{entry.change}]")
+        if not entry.tests:
+            click.echo("  (no indexed test imports this file)")
+        for hit in entry.tests:
+            click.echo(f"  {hit.hops}  {hit.path}")
+    if result.unindexed:
+        click.echo("Not indexed:")
+        for path in result.unindexed:
+            click.echo(f"  {path}")
+    if result.tests:
+        click.echo(f"Tests to run ({len(result.tests)}):")
+        for path in result.tests:
+            click.echo(f"  {path}")
+    else:
+        click.echo("No indexed test file imports these changes.")
+    click.echo(
+        "Static import reach only; dynamic imports, fixture auto-loading "
+        "and untracked test runners are not included."
+    )
+
+
 @cli.command(name="diff")
 @click.argument("path")
 @click.argument("refspec")

@@ -63,6 +63,7 @@ repowiki serve ./my-project   # 可选：启动时直接加载一个项目
 - **页面交叉链接**：页面里反引号包住的符号名或文件路径，如果正好对应另一个 wiki 页面，就会自动变成指向那一页的链接（Markdown 里是相对 .md 链接，HTML 导出里是页内跳转）。围栏代码块原样保留；同一个名字被多个页面定义时，链到第一个页面。
 - **全局符号索引**：索引页汇总分析记录的所有关键符号，先按类别（class、function 等）分组，组内再按模块归类，每个符号都链回所属模块页；没有记录符号的项目不生成该页。
 - **测试地图**：一页列出每个源码文件被哪些测试文件 import、测试从它那里拿了哪些名字，同时点名没有任何测试 import 的源码文件、以及没有碰到任何产品代码的测试文件。`repowiki testmap` 在终端提供同样的文本或 JSON 分析，`--check` 可给 CI 返回明确退出码。和调用图、数据流图一样是确定性产出：这里的「无测试」只表示「没有测试 import 它」，是「去哪找测试」的路标，不是覆盖率结论。
+- **受影响测试**：`repowiki affected-tests` 按静态导入图把改动文件映射到能到达它的测试文件。可以直接传仓库相对路径，或用 `--diff REFSPEC` 取 git 改动，`--depth` 限制跳数，支持文本和 JSON。中间 helper 只用于传递，结果只列测试文件；未索引的路径单独列出。
 - **静态调用方**：`repowiki callers` 回答哪些函数调用了某个 Python 符号，沿用调用图已有的同文件、`self.` 方法和显式 import 解析规则。加 `--transitive`（可配 `--depth N`）可继续追间接调用方，结果按最短跳数稳定排序，并为每个调用方给出一条最短 witness 路径。裸函数名有歧义时要求补全路径和类名；CLI 查询使用完整图，不受 Mermaid 展示节点的裁剪预算影响。
 - **静态调用链**：`repowiki callpath` 沿同一张调用图从一个函数走到另一个函数，打印一条稳定最短路线。两端都已索引但无路时返回 `null` 而不是报错，把"没有路径"和"符号不存在"分开。它描述扫描器解析出的调用边，不代表运行时分派。
 - **离线符号搜索**：`repowiki symbols` 按不区分大小写的名称子串查找 Python 类、函数和类方法，给出签名和精确源码行区间。可以按类型过滤、限制条数，JSON 同时给出命中总数和是否截断，全程不调用模型。
@@ -91,6 +92,7 @@ repowiki map .                     # 按真实依赖排序的仓库地图，零 
 repowiki map . --format json       # 给 agent 用的可入 prompt 排序清单
 repowiki diff . main...HEAD        # diff 的评审顺序：重要性 + 爆炸半径
 repowiki diff . main...HEAD --importers 5  # 每个改动文件最多列出五个直接引用它的文件
+repowiki affected-tests . --diff main...HEAD  # 通过导入关系受改动影响的测试文件
 repowiki hotspots .                # 一直改、且很多文件 import 的热点文件
 repowiki hotspots . --format json  # 改动频率 × 爆炸半径，交给 agent
 repowiki hotspots . --since 30d    # 只看最近 30 天内的改动热点
@@ -221,6 +223,18 @@ repowiki testmap . --check
 
 使用 `--check` 时，存在已知缺口退出 `1`；扫描不完整但没有已知缺口退出 `2`；完整扫描且没有已知缺口退出 `0`。只查看报告时不加 `--check`，存在缺口也正常退出。「没有测试导入」只描述这份静态导入图，不代表测试实际执行率或代码覆盖率。
 
+### 找出改动影响的测试
+
+```bash
+repowiki affected-tests . src/repowiki/core/graph.py --format json
+repowiki affected-tests . --diff main...HEAD
+repowiki affected-tests . --diff main...HEAD --depth 2
+```
+
+`affected-tests` 把每个改动文件映射到扫描导入图中能到达它的测试文件。可以传一个或多个仓库相对路径，也可以用 `--diff REFSPEC` 从 git 读取改动文件；两种选择互斥。`--depth` 只接受不小于 `1` 的跳数。中间 helper 和模块会被继续遍历，但结果只列识别为测试文件的路径；改动文件本身是测试文件时以 `0` 跳包含自己。当前索引里不存在的路径（例如被删除的文件）列在 `unindexed`。
+
+JSON 包含 `root`、`changed` 数组（每项有 `path`、`change`、可选的 `old_path` 和按跳数排序的测试命中）、去重并排序的 `tests` 列表和 `unindexed`。扫描不完整时会和别的分析命令一样带上 `partial_coverage`，并在 stderr 提醒。文本输出按改动文件分组展示同样的关系。这个命令只给出静态筛选报告，不代表覆盖率：动态导入、依赖运行环境的导入、fixture 自动加载和测试框架的自动发现都不在图中。除参数或 refspec 无效外，命令以 `0` 退出。
+
 ### 在 Python 多包仓库里跨包追踪
 
 如果一个仓库放了多个用 `src/` 布局的 Python 项目，直接从仓库根目录跑 `trace`、`impact` 或 `diff`，不用切到每个子项目单独扫。只要子项目的 `pyproject.toml` 和目标文件都收进扫描，`packages/runner/src/runner/dispatch.py` 里的 `import rules.scoring` 就能连到 `packages/rules/src/rules/scoring.py`：
@@ -270,6 +284,7 @@ RepoWiki/
 │   │   ├── cache.py        # SQLite 缓存
 │   │   ├── skeleton.py     # 大文件的符号级骨架提取
 │   │   ├── diff.py         # git diff 的审阅顺序排序
+│   │   ├── affected.py     # 改动文件到受影响测试的映射
 │   │   ├── models.py       # pydantic 数据模型
 │   │   └── state.py        # 增量重生成状态
 │   ├── llm/
