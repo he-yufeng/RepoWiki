@@ -40,6 +40,7 @@ def check_installed_trace(wheel):
             "cli.py",
             "core/graph.py",
             "core/callgraph.py",
+            "core/affected.py",
             "core/testmap.py",
             "core/dataflow.py",
             "core/symbols.py",
@@ -306,6 +307,39 @@ def check_installed_trace(wheel):
                 "target": "packages/service/src/service/missing", "reason": "not_found",
             }],
         }
+
+        affected_repo = Path(work) / "affected-fixture"
+        affected_files = {
+            "src/pkg/__init__.py": "",
+            "src/pkg/leaf.py": "value = 1\n",
+            "src/pkg/mid.py": "from .leaf import value\n",
+            "src/pkg/test_leaf.py": "from .leaf import value\n",
+        }
+        for name, text in affected_files.items():
+            file = affected_repo / name
+            file.parent.mkdir(parents=True, exist_ok=True)
+            file.write_text(text, encoding="utf-8")
+        affected = subprocess.run(
+            [str(cli), "affected-tests", str(affected_repo), "src/pkg/leaf.py", "--format", "json"],
+            cwd=work, env=env, capture_output=True, text=True, encoding="utf-8", check=True, timeout=20,
+        )
+        assert not affected.stderr, affected.stderr
+        assert json.loads(affected.stdout) == {
+            "root": str(affected_repo),
+            "changed": [{
+                "path": "src/pkg/leaf.py",
+                "change": "M",
+                "tests": [{"path": "src/pkg/test_leaf.py", "hops": 1}],
+            }],
+            "tests": ["src/pkg/test_leaf.py"],
+            "unindexed": [],
+        }
+        affected_text = subprocess.run(
+            [str(cli), "affected-tests", str(affected_repo), "src/pkg/leaf.py"],
+            cwd=work, env=env, capture_output=True, text=True, encoding="utf-8", check=True, timeout=20,
+        )
+        assert "Tests to run (1):" in affected_text.stdout
+        assert "Static import reach only" in affected_text.stdout
 
         from fastapi.testclient import TestClient
 

@@ -63,6 +63,7 @@ RepoWiki respects `.gitignore` and `.repowikiignore` during scans. It also skips
 - **Cross-linked pages**: a backticked symbol or file path that matches another wiki page becomes a link to it, as a relative `.md` link in Markdown and as in-page navigation in the HTML export. Fenced code blocks stay untouched, and a name defined on several pages links to the first one.
 - **Symbol index**: a global index page collects every key symbol the analysis documents, grouped by kind and then by module, with each entry linking back to the module page that owns it. A project with no documented symbols skips the page.
 - **Test map**: a page that lists, for each source file, the test files that import it and the names they pull from it, plus the source files no test imports and the test files that reach no product code at all. `repowiki testmap` exposes the same analysis in text or JSON, with `--check` exit codes for CI. Deterministic, like the call and data-flow views: "untested" here means "nothing imports it from a test", which is where to look, not a coverage claim.
+- **Affected tests**: `repowiki affected-tests` maps changed files to the test files that reach them through the static import graph. Pass repo-relative files or `--diff REFSPEC`, cap traversal with `--depth`, and choose text or JSON. Intermediate helpers are traversed but only test files are listed; paths missing from the index are reported separately.
 - **Static callers**: `repowiki callers` answers which functions call a Python symbol, using the same-file, `self.` method and explicit-import rules of the deterministic call graph. Add `--transitive` (optionally with `--depth N`) to reach indirect callers, sorted by shortest hop count and carrying one shortest witness path each. Ambiguous bare names must be qualified, and CLI queries see the complete graph rather than the Mermaid rendering budget.
 - **Static callees**: `repowiki callees` answers which functions a Python symbol calls, using the same deterministic graph. Direct mode lists only immediate callees; `--transitive` (with optional `--depth N`) lists every reachable callee nearest first with a shortest witness path from the queried symbol to each one. It is the forward counterpart of `callers`, not a claim about runtime dispatch.
 - **Web call relations**: every entry in the web Symbol Index now has a `calls` link to a direct caller/callee view. Follow a qualified node in either direction without losing the static-call context; ambiguous short names offer the exact candidates instead of guessing. The page uses the same scanner-resolved graph as the CLI and clearly excludes dynamic dispatch.
@@ -93,6 +94,7 @@ repowiki map .                     # ranked repo map, zero LLM calls
 repowiki map . --format json       # prompt-ready ranked list for agents
 repowiki diff . main...HEAD        # review order for a diff: importance + blast radius
 repowiki diff . main...HEAD --importers 5  # show up to five direct importers per changed file
+repowiki affected-tests . --diff main...HEAD  # tests that reach changed files through imports
 repowiki hotspots .                # files that keep changing and many files import
 repowiki hotspots . --format json  # churn x blast radius for agents
 repowiki hotspots . --since 30d    # rank churn inside the last 30 days
@@ -231,6 +233,18 @@ repowiki testmap . --check
 
 With `--check`, known gaps exit `1`; partial coverage with no known gaps exits `2`; a complete scan with no known gaps exits `0`. Viewing the report without `--check` succeeds even when gaps exist. “No test imports” describes only this static import map, not test execution or code coverage.
 
+### Find tests affected by a change
+
+```bash
+repowiki affected-tests . src/repowiki/core/graph.py --format json
+repowiki affected-tests . --diff main...HEAD
+repowiki affected-tests . --diff main...HEAD --depth 2
+```
+
+`affected-tests` maps each changed file to the test files that reach it through the scanned import graph. Pass one or more repo-relative paths, or use `--diff REFSPEC` to read changed files from git. The two forms are mutually exclusive. `--depth` accepts a hop count of at least `1`. Intermediate helpers and modules are traversed, but only paths recognized as test files are reported; a changed test file includes itself at `0` hops. Paths absent from the current index, such as deleted files, are listed under `unindexed`.
+
+JSON includes `root`, a `changed` array with `path`, `change`, optional `old_path` and hop-sorted test hits, a deduplicated sorted `tests` list, and `unindexed`. If the scan is partial, `partial_coverage` and a stderr warning carry the same notice as the other analysis commands. Text output prints the same relationships grouped by changed file. The command is a static selection report, not a coverage claim: dynamic imports, environment-dependent imports, fixture auto-loading and test-runner discovery are outside the graph. It exits `0` unless arguments or the refspec are invalid.
+
 ### Follow imports across Python subprojects
 
 For a Python monorepo, run `trace`, `impact`, or `diff` from the repository root rather than from one package. Source files in a subproject's `src/` directory can be linked to importers elsewhere in the repo when the scan also includes the subproject's `pyproject.toml`. For example, an import of `rules.scoring` can link to `packages/rules/src/rules/scoring.py` from `packages/runner/src/runner/dispatch.py`:
@@ -280,6 +294,7 @@ RepoWiki/
 │   │   ├── cache.py        # SQLite caching
 │   │   ├── skeleton.py     # Symbol-level skeletons for oversized files
 │   │   ├── diff.py         # Review-order ranking for git diffs
+│   │   ├── affected.py     # Changed files to affected test files
 │   │   ├── models.py       # pydantic data models
 │   │   └── state.py        # Incremental regeneration state
 │   ├── llm/
