@@ -1,4 +1,4 @@
-"""Route-level tests for the insights router (repo map and diff review)."""
+"""Route-level tests for the insights router (repo map, hotspots, diff review)."""
 
 from __future__ import annotations
 
@@ -148,3 +148,100 @@ def test_diff_on_shallow_clone_adds_hint(monkeypatch, tmp_path):
 
     assert resp.status_code == 400
     assert "shallow" in resp.json()["error"]
+
+
+# --- hotspots ---
+
+def _add_commits(repo, rounds=11):
+    for i in range(rounds):
+        with (repo / "core" / "store.py").open("a") as fh:
+            fh.write(f"# touch {i}\n")
+        _git(repo, "add", "-A")
+        _git(repo, "commit", "-m", f"touch {i}")
+
+
+def test_hotspots_rank_by_churn_and_importers(monkeypatch, tmp_path):
+    repo = tmp_path / "repo"
+    _make_git_repo(repo)
+    _add_commits(repo)
+    _seed_project(monkeypatch, repo)
+
+    with _client(monkeypatch, tmp_path) as client:
+        body = client.get("/api/project/p1/hotspots").json()
+
+    assert body["root"] == "demo"
+    assert body["available"] is True and body["source"] == "local"
+    assert body["commits"] == 12 and body["min_commits"] == 10
+    assert body["entries"][0] == {
+        "path": "core/store.py", "touches": 12, "importers": 1, "score": 24,
+    }
+    assert "since" not in body and "queried_files" not in body
+
+
+def test_hotspots_since_and_parameter_validation(monkeypatch, tmp_path):
+    repo = tmp_path / "repo"
+    _make_git_repo(repo)
+    _add_commits(repo)
+    _seed_project(monkeypatch, repo)
+
+    with _client(monkeypatch, tmp_path) as client:
+        windowed = client.get("/api/project/p1/hotspots", params={"since": "2099-01-01"}).json()
+        capped = client.get("/api/project/p1/hotspots", params={"limit": 1}).json()
+        bad_since = client.get("/api/project/p1/hotspots", params={"since": "0d"})
+        bad_limit = client.get("/api/project/p1/hotspots", params={"limit": 0})
+        too_many = client.get("/api/project/p1/hotspots", params={"limit": 101})
+        missing = client.get("/api/project/nope/hotspots")
+
+    assert windowed["available"] is False and windowed["commits"] == 0
+    assert windowed["since"] == "2099-01-01T00:00:00Z" and windowed["entries"] == []
+    assert len(capped["entries"]) == 1
+    assert bad_since.status_code == 400 and "invalid since" in bad_since.json()["error"]
+    assert bad_limit.status_code == 400 and "limit" in bad_limit.json()["error"]
+    assert too_many.status_code == 400
+    assert missing.status_code == 404
+
+
+def test_hotspots_github_history_fallback_for_thin_clone(monkeypatch, tmp_path):
+    repo = tmp_path / "repo"
+    _make_git_repo(repo)
+    _seed_project(monkeypatch, repo)
+    monkeypatch.setattr("repowiki.core.github_history.github_origin", lambda root: ("acme", "repo"))
+    monkeypatch.setattr(
+        "repowiki.core.hotspots.file_commit_counts",
+        lambda owner, name, paths, **kwargs: {"core/store.py": 20, "core/cache.py": 5},
+    )
+
+    with _client(monkeypatch, tmp_path) as client:
+        thin = client.get("/api/project/p1/hotspots").json()
+        fallback = client.get(
+            "/api/project/p1/hotspots", params={"github_history": "true"}
+        ).json()
+
+    assert thin["available"] is False and thin["entries"] == []
+    assert fallback["available"] is True and fallback["source"] == "github"
+    assert fallback["queried_files"] == 4
+    assert fallback["entries"][0] == {
+        "path": "core/store.py", "touches": 20, "importers": 1, "score": 40,
+    }
+
+
+def test_hotspots_github_flag_does_not_call_api_when_local_history_is_enough(
+    monkeypatch, tmp_path
+):
+    repo = tmp_path / "repo"
+    _make_git_repo(repo)
+    _add_commits(repo)
+    _seed_project(monkeypatch, repo)
+    monkeypatch.setattr("repowiki.core.github_history.github_origin", lambda root: ("acme", "repo"))
+
+    def fail(*args, **kwargs):
+        raise AssertionError("GitHub history must not be requested with local history")
+
+    monkeypatch.setattr("repowiki.core.hotspots.file_commit_counts", fail)
+
+    with _client(monkeypatch, tmp_path) as client:
+        body = client.get(
+            "/api/project/p1/hotspots", params={"github_history": "true"}
+        ).json()
+
+    assert body["available"] is True and body["source"] == "local"

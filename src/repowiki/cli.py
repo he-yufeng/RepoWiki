@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import os
-import subprocess
 from pathlib import Path, PurePosixPath, PureWindowsPath
 
 import click
@@ -629,24 +628,9 @@ def import_cycles(repo: str, fmt: str, check: bool):
 
 def _github_origin(repo: str) -> tuple[str, str] | None:
     """(owner, repo) when the checkout's origin is a GitHub URL."""
-    try:
-        result = subprocess.run(
-            ["git", "-C", repo, "remote", "get-url", "origin"],
-            capture_output=True,
-            text=True,
-            timeout=5,
-        )
-    except (OSError, subprocess.TimeoutExpired):
-        return None
-    if result.returncode != 0:
-        return None
-    url = result.stdout.strip()
-    if url.startswith("git@github.com:"):
-        url = url.replace("git@github.com:", "https://github.com/", 1)
-    parsed = parse_git_url(url)
-    if not parsed or parsed[0] != "github.com":
-        return None
-    return parsed[1], parsed[2]
+    from repowiki.core.github_history import github_origin
+
+    return github_origin(repo)
 
 
 @cli.command(name="hotspots")

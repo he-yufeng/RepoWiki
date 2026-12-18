@@ -30,6 +30,9 @@ export default function MapView() {
         <Link to={`/project/${id}/diff`} className="text-sm text-slate-500 hover:text-slate-700">
           diff review
         </Link>
+        <Link to={`/project/${id}/hotspots`} className="text-sm text-slate-500 hover:text-slate-700">
+          hotspots
+        </Link>
         <span className="text-sm font-medium text-slate-800">Repo Map</span>
         {map && (
           <span className="text-xs text-slate-400">

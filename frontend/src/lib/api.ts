@@ -1,3 +1,5 @@
+import { hotspotsQuery } from "./hotspots.mts";
+
 const BASE = "/api";
 
 function getHeaders(): Record<string, string> {
@@ -156,6 +158,35 @@ export interface RepoMap {
 
 export async function getRepoMap(projectId: string, top = 50): Promise<RepoMap> {
   const res = await fetch(`${BASE}/project/${projectId}/map?top=${top}`, { headers: getHeaders() });
+  return res.json();
+}
+
+export interface HotspotEntry {
+  path: string;
+  touches: number;
+  importers: number;
+  score: number;
+}
+
+export interface HotspotsReport {
+  root: string;
+  commits: number;
+  source: "local" | "github" | null;
+  available: boolean;
+  min_commits: number;
+  entries: HotspotEntry[];
+  since?: string;
+  queried_files?: number;
+  error?: string;
+}
+
+export async function getHotspots(
+  projectId: string,
+  options: { limit?: number; since?: string; githubHistory?: boolean } = {},
+): Promise<HotspotsReport> {
+  const res = await fetch(`${BASE}/project/${projectId}/hotspots${hotspotsQuery(options)}`, {
+    headers: getHeaders(),
+  });
   return res.json();
 }
 

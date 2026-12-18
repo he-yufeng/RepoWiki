@@ -64,6 +64,7 @@ export default function WikiView() {
         onDiff={() => navigate(`/project/${id}/diff`)}
         onCards={() => navigate(`/project/${id}/cards`)}
         onSymbols={() => navigate(`/project/${id}/symbols`)}
+        onHotspots={() => navigate(`/project/${id}/hotspots`)}
       />
 
       {/* main content */}
