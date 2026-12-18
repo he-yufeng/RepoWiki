@@ -47,6 +47,66 @@ def get_repo_map(project_id: str, top: int = 50):
     return {"root": project.name, "file_count": len(project.files), "entries": entries}
 
 
+@router.get("/project/{project_id}/hotspots")
+def get_hotspots(
+    project_id: str,
+    limit: int = 20,
+    since: str | None = None,
+    github_history: bool = False,
+):
+    """files ranked by churn weighted by direct importers, the same as `repowiki hotspots`."""
+    project, err = _project_or_404(project_id)
+    if err:
+        return err
+    if limit < 1 or limit > 100:
+        return JSONResponse({"error": "limit must be between 1 and 100"}, status_code=400)
+
+    from repowiki.core.churn import MIN_CHURN_COMMITS
+    from repowiki.core.github_history import github_origin
+    from repowiki.core.graph import DependencyGraph
+    from repowiki.core.hotspots import build_hotspot_report, normalize_since
+
+    since_value = None
+    if since is not None:
+        try:
+            since_value = normalize_since(since)
+        except ValueError as exc:
+            return JSONResponse({"error": f"invalid since value '{since}': {exc}"}, status_code=400)
+
+    graph = DependencyGraph.build_from_project(project)
+    github_repo = github_origin(project.root) if github_history else None
+    token = os.environ.get("GITHUB_TOKEN") or os.environ.get("GH_TOKEN")
+    report = build_hotspot_report(
+        project.root,
+        graph,
+        limit=limit,
+        github_repo=github_repo,
+        token=token,
+        since=since_value,
+    )
+    payload = {
+        "root": project.name,
+        "commits": report.commits,
+        "source": report.source,
+        "available": report.available,
+        "min_commits": MIN_CHURN_COMMITS,
+        "entries": [
+            {
+                "path": entry.path.replace(os.sep, "/"),
+                "touches": entry.touches,
+                "importers": entry.importers,
+                "score": entry.score,
+            }
+            for entry in report.entries
+        ],
+    }
+    if report.since is not None:
+        payload["since"] = report.since
+    if report.source == "github":
+        payload["queried_files"] = report.queried_files
+    return payload
+
+
 @router.post("/project/{project_id}/diff")
 def get_diff_review(project_id: str, req: DiffRequest):
     """changed files in review order, the same analysis `repowiki diff` prints."""

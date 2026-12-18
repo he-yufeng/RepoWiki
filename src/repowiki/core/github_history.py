@@ -12,6 +12,7 @@ from __future__ import annotations
 import json
 import logging
 import re
+import subprocess
 from urllib.error import HTTPError, URLError
 from urllib.parse import quote
 from urllib.request import Request, urlopen
@@ -21,6 +22,31 @@ log = logging.getLogger(__name__)
 MAX_GITHUB_FILES = 10  # one commits request per file; hard cap per ranking
 _REQUEST_TIMEOUT = 10  # seconds per request
 _LAST_PAGE_RE = re.compile(r'[?&]page=(\d+)>;\s*rel="last"')
+_GITHUB_REMOTE_RE = re.compile(r"(?:^|[/@:])github\.com[:/]([^/\s]+)/([^/\s#?]+)")
+
+
+def github_origin(root: str) -> tuple[str, str] | None:
+    """Return (owner, repo) when the checkout's origin is a GitHub remote."""
+    try:
+        result = subprocess.run(
+            ["git", "-C", root, "remote", "get-url", "origin"],
+            capture_output=True,
+            text=True,
+            timeout=5,
+        )
+    except (OSError, subprocess.TimeoutExpired):
+        return None
+    if result.returncode != 0:
+        return None
+    match = _GITHUB_REMOTE_RE.search(result.stdout.strip().rstrip("/"))
+    if not match:
+        return None
+    owner, repo = match.group(1), match.group(2)
+    if repo.endswith(".git"):
+        repo = repo[:-4]
+    if not owner or not repo:
+        return None
+    return owner, repo
 
 
 def file_commit_counts(
