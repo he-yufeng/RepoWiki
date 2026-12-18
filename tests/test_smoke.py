@@ -339,15 +339,15 @@ def check_installed_trace(wheel):
             calls_result = client.get(
                 "/api/project/wheel-fixture/calls", params={"symbol": f"{middle}:evaluate"}
             )
-            hotspots_result = client.get("/api/project/wheel-fixture/hotspots")
+            hotspots_api = client.get("/api/project/wheel-fixture/hotspots")
         assert calls_result.status_code == 200
         assert calls_result.json() == {
             "symbol": f"{middle}:evaluate",
             "callers": [f"{middle}:wrapper"],
             "callees": [f"{leaf}:score"],
         }
-        assert hotspots_result.status_code == 200
-        assert hotspots_result.json() == {
+        assert hotspots_api.status_code == 200
+        assert hotspots_api.json() == {
             "root": "wheel-fixture", "commits": 0, "source": None, "available": False,
             "min_commits": 10, "entries": [],
         }
@@ -376,7 +376,7 @@ def check_installed_trace(wheel):
                       "testmapExit": testmap_result.returncode,
                       "relativeCleanExit": relative_clean.returncode, "relativeBrokenExit": relative_broken.returncode,
                       "callsApiExit": calls_result.status_code, "staticUiHasCallRelations": static_ui_has_calls,
-                      "hotspotsApiExit": hotspots_result.status_code, "staticUiHasHotspots": static_ui_has_hotspots,
+                      "hotspotsApiExit": hotspots_api.status_code, "staticUiHasHotspots": static_ui_has_hotspots,
                       "version": repowiki.__version__, "wheelSha256": hashlib.sha256(wheel.read_bytes()).hexdigest(),
                       "packageRoot": str(package)}))
 
