@@ -340,6 +340,16 @@ def check_installed_trace(wheel):
         )
         assert "Tests to run (1):" in affected_text.stdout
         assert "Static import reach only" in affected_text.stdout
+        affected_explain = subprocess.run(
+            [str(cli), "affected-tests", str(affected_repo), "src/pkg/leaf.py", "--explain", "--format", "json"],
+            cwd=work, env=env, capture_output=True, text=True, encoding="utf-8", check=True, timeout=20,
+        )
+        assert not affected_explain.stderr, affected_explain.stderr
+        assert json.loads(affected_explain.stdout)["changed"][0]["tests"] == [{
+            "path": "src/pkg/test_leaf.py",
+            "hops": 1,
+            "witness": ["src/pkg/test_leaf.py", "src/pkg/leaf.py"],
+        }]
 
         from fastapi.testclient import TestClient
 
