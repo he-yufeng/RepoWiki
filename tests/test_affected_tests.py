@@ -234,3 +234,56 @@ def test_affected_tests_rejects_urls(tmp_path, url):
     result = CliRunner().invoke(cli, ["affected-tests", url, "src/pkg/leaf.py"])
     assert result.exit_code == 2
     assert not result.stdout
+
+
+def test_affected_tests_explain_json_adds_shortest_witness_paths(tmp_path):
+    root = _repo(tmp_path)
+    result = _affected(root, "src/pkg/leaf.py", "--explain", "--format", "json")
+
+    assert result.exit_code == 0, result.output
+    payload = json.loads(result.stdout)
+    assert payload["changed"][0]["tests"] == [
+        {
+            "path": "src/pkg/test_direct.py",
+            "hops": 1,
+            "witness": ["src/pkg/test_direct.py", "src/pkg/leaf.py"],
+        },
+        {
+            "path": "src/pkg/test_mid.py",
+            "hops": 2,
+            "witness": ["src/pkg/test_mid.py", "src/pkg/mid.py", "src/pkg/leaf.py"],
+        },
+        {
+            "path": "src/pkg/test_via_helper.py",
+            "hops": 3,
+            "witness": [
+                "src/pkg/test_via_helper.py", "src/pkg/helper.py",
+                "src/pkg/mid.py", "src/pkg/leaf.py",
+            ],
+        },
+    ]
+
+
+def test_affected_tests_explain_handles_changed_test_and_depth(tmp_path):
+    root = _repo(tmp_path)
+    changed_test = _affected(root, "src/pkg/test_direct.py", "--explain", "--format", "json")
+    assert json.loads(changed_test.stdout)["changed"][0]["tests"] == [
+        {"path": "src/pkg/test_direct.py", "hops": 0, "witness": ["src/pkg/test_direct.py"]},
+    ]
+
+    limited = _affected(root, "src/pkg/leaf.py", "--explain", "--depth", "1", "--format", "json")
+    assert json.loads(limited.stdout)["changed"][0]["tests"] == [
+        {"path": "src/pkg/test_direct.py", "hops": 1, "witness": ["src/pkg/test_direct.py", "src/pkg/leaf.py"]},
+    ]
+
+
+def test_affected_tests_explain_text_and_default_shape_unchanged(tmp_path):
+    root = _repo(tmp_path)
+    result = _affected(root, "src/pkg/leaf.py", "--explain")
+    assert result.exit_code == 0, result.output
+    assert "1  src/pkg/test_direct.py" in result.stdout
+    assert "via src/pkg/test_direct.py -> src/pkg/leaf.py" in result.stdout
+    assert "via src/pkg/test_via_helper.py -> src/pkg/helper.py -> src/pkg/mid.py -> src/pkg/leaf.py" in result.stdout
+
+    default = _affected(root, "src/pkg/leaf.py", "--format", "json")
+    assert "witness" not in default.stdout

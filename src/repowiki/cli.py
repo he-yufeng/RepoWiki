@@ -898,8 +898,11 @@ def import_impact(repo: str, file_path: str, depth: int | None, fmt: str):
 @click.argument("files", nargs=-1, metavar="[FILE]...")
 @click.option("--diff", "refspec", metavar="REFSPEC", help="Take changed paths from a git refspec instead of FILE arguments.")
 @click.option("--depth", type=click.IntRange(min=1), help="Only consider test importers within this many hops.")
+@click.option("--explain", is_flag=True, help="Include one shortest import path from each affected test to the changed file.")
 @click.option("--format", "fmt", type=click.Choice(["text", "json"]), default="text", show_default=True)
-def affected_tests(repo: str, files: tuple[str, ...], refspec: str | None, depth: int | None, fmt: str):
+def affected_tests(
+    repo: str, files: tuple[str, ...], refspec: str | None, depth: int | None, explain: bool, fmt: str
+):
     """List test files affected through the static import graph.
 
     Pass repo-relative FILE paths or a git REFSPEC (for example
@@ -937,7 +940,7 @@ def affected_tests(repo: str, files: tuple[str, ...], refspec: str | None, depth
             seen.add(normalized)
             changes.append(("M", normalized, ""))
 
-    result = build_affected_report(graph, changes, max_depth=depth)
+    result = build_affected_report(graph, changes, max_depth=depth, explain=explain)
     if fmt == "json":
         payload = {
             "root": repo,
@@ -946,7 +949,14 @@ def affected_tests(repo: str, files: tuple[str, ...], refspec: str | None, depth
                     "path": entry.path,
                     "change": entry.change,
                     **({"old_path": entry.old_path} if entry.old_path else {}),
-                    "tests": [{"path": hit.path, "hops": hit.hops} for hit in entry.tests],
+                    "tests": [
+                        {
+                            "path": hit.path,
+                            "hops": hit.hops,
+                            **({"witness": list(hit.witness)} if explain else {}),
+                        }
+                        for hit in entry.tests
+                    ],
                 }
                 for entry in result.changed
             ],
@@ -968,6 +978,8 @@ def affected_tests(repo: str, files: tuple[str, ...], refspec: str | None, depth
             click.echo("  (no indexed test imports this file)")
         for hit in entry.tests:
             click.echo(f"  {hit.hops}  {hit.path}")
+            if explain and hit.witness:
+                click.echo(f"      via {' -> '.join(hit.witness)}")
     if result.unindexed:
         click.echo("Not indexed:")
         for path in result.unindexed:
