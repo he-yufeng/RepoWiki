@@ -9,7 +9,7 @@ from fastapi import APIRouter
 from fastapi.responses import JSONResponse
 
 from repowiki.server.app import get_projects
-from repowiki.server.models import DiffRequest
+from repowiki.server.models import AffectedTestsRequest, DiffRequest
 
 router = APIRouter()
 
@@ -151,6 +151,79 @@ def get_diff_review(project_id: str, req: DiffRequest):
         "file_count": len(project.files),
         "changed": len(entries),
         "entries": entries,
+    }
+
+
+@router.post("/project/{project_id}/affected-tests")
+def get_affected_tests(project_id: str, req: AffectedTestsRequest):
+    """tests affected by changed files, the same analysis as `repowiki affected-tests`."""
+    project, err = _project_or_404(project_id)
+    if err:
+        return err
+    refspec = (req.refspec or "").strip()
+    files = []
+    seen = set()
+    for raw in req.files:
+        normalized = raw.replace("\\", "/").strip()
+        if normalized.startswith("./"):
+            normalized = normalized[2:]
+        if normalized and normalized not in seen:
+            seen.add(normalized)
+            files.append(normalized)
+    if files and refspec:
+        return JSONResponse(
+            {"error": "files and refspec are mutually exclusive"}, status_code=400
+        )
+    if not files and not refspec:
+        return JSONResponse(
+            {"error": "provide files or refspec"}, status_code=400
+        )
+    if req.depth is not None and req.depth < 1:
+        return JSONResponse({"error": "depth must be at least 1"}, status_code=400)
+
+    from repowiki.core.affected import build_affected_report
+    from repowiki.core.diff import diff_files
+    from repowiki.core.graph import DependencyGraph
+
+    if refspec:
+        try:
+            changes = diff_files(project.root, refspec)
+        except Exception as exc:
+            detail = f"cannot diff '{refspec}' in {project.name}: {exc}"
+            if _is_shallow_clone(project.root):
+                detail += (
+                    ". The cached clone is shallow (depth 1), so only refs in the "
+                    "shallow history resolve; scan a local full clone to unlock "
+                    "arbitrary refspecs"
+                )
+            return JSONResponse({"error": detail}, status_code=400)
+    else:
+        changes = [("M", path, "") for path in files]
+
+    graph = DependencyGraph.build_from_project(project)
+    report = build_affected_report(
+        graph, changes, max_depth=req.depth, explain=req.explain
+    )
+    return {
+        "root": project.name,
+        "changed": [
+            {
+                "path": entry.path,
+                "change": entry.change,
+                **({"old_path": entry.old_path} if entry.old_path else {}),
+                "tests": [
+                    {
+                        "path": hit.path,
+                        "hops": hit.hops,
+                        **({"witness": list(hit.witness)} if req.explain else {}),
+                    }
+                    for hit in entry.tests
+                ],
+            }
+            for entry in report.changed
+        ],
+        "tests": report.tests,
+        "unindexed": report.unindexed,
     }
 
 

@@ -49,6 +49,12 @@ export default function DiffView() {
         <Link to={`/project/${id}/map`} className="text-sm text-slate-500 hover:text-slate-700">
           repo map
         </Link>
+        <Link
+          to={`/project/${id}/affected-tests`}
+          className="text-sm text-slate-500 hover:text-slate-700"
+        >
+          affected tests
+        </Link>
         <span className="text-sm font-medium text-slate-800">Diff Review</span>
         {report && (
           <span className="text-xs text-slate-400">

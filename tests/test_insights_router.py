@@ -245,3 +245,112 @@ def test_hotspots_github_flag_does_not_call_api_when_local_history_is_enough(
         ).json()
 
     assert body["available"] is True and body["source"] == "local"
+
+
+# --- affected tests ---
+
+def _write_affected_repo(repo):
+    files = {
+        "src/pkg/__init__.py": "",
+        "src/pkg/leaf.py": "value = 1\n",
+        "src/pkg/mid.py": "from .leaf import value\n",
+        "src/pkg/test_direct.py": "from .leaf import value\n",
+        "src/pkg/test_mid.py": "from .mid import value\n",
+        "web/src/store.ts": "export const store = {};\n",
+        "web/src/store.test.ts": "import { store } from './store';\n",
+    }
+    for name, text in files.items():
+        path = repo / name
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(text, encoding="utf-8")
+
+
+def test_affected_tests_files_mode_normalizes_explains_and_reports_unindexed(
+    monkeypatch, tmp_path
+):
+    repo = tmp_path / "repo"
+    _write_affected_repo(repo)
+    _seed_project(monkeypatch, repo)
+
+    with _client(monkeypatch, tmp_path) as client:
+        resp = client.post(
+            "/api/project/p1/affected-tests",
+            json={
+                "files": [r".\src\pkg\leaf.py", "src/pkg/leaf.py", "src/pkg/missing.py"],
+                "explain": True,
+            },
+        )
+
+    assert resp.status_code == 200
+    assert resp.json() == {
+        "root": "demo",
+        "changed": [{
+            "path": "src/pkg/leaf.py",
+            "change": "M",
+            "tests": [
+                {
+                    "path": "src/pkg/test_direct.py",
+                    "hops": 1,
+                    "witness": ["src/pkg/test_direct.py", "src/pkg/leaf.py"],
+                },
+                {
+                    "path": "src/pkg/test_mid.py",
+                    "hops": 2,
+                    "witness": ["src/pkg/test_mid.py", "src/pkg/mid.py", "src/pkg/leaf.py"],
+                },
+            ],
+        }],
+        "tests": ["src/pkg/test_direct.py", "src/pkg/test_mid.py"],
+        "unindexed": ["src/pkg/missing.py"],
+    }
+
+
+def test_affected_tests_refspec_mode_uses_git_diff_and_depth(monkeypatch, tmp_path):
+    repo = tmp_path / "repo"
+    repo.mkdir()
+    _write_affected_repo(repo)
+    subprocess.run(["git", "init", "-b", "main", str(repo)], check=True, capture_output=True)
+    _git(repo, "config", "user.email", "t@t.t")
+    _git(repo, "config", "user.name", "t")
+    _git(repo, "add", "-A")
+    _git(repo, "commit", "-m", "base")
+    (repo / "src" / "pkg" / "leaf.py").write_text("value = 2\n", encoding="utf-8")
+    _seed_project(monkeypatch, repo)
+
+    with _client(monkeypatch, tmp_path) as client:
+        resp = client.post(
+            "/api/project/p1/affected-tests",
+            json={"refspec": "HEAD", "depth": 1, "explain": False},
+        )
+
+    assert resp.status_code == 200
+    assert resp.json()["changed"] == [{
+        "path": "src/pkg/leaf.py",
+        "change": "M",
+        "tests": [{"path": "src/pkg/test_direct.py", "hops": 1}],
+    }]
+
+
+def test_affected_tests_validates_inputs_and_project(monkeypatch, tmp_path):
+    repo = tmp_path / "repo"
+    _write_affected_repo(repo)
+    _seed_project(monkeypatch, repo)
+
+    with _client(monkeypatch, tmp_path) as client:
+        assert client.post("/api/project/nope/affected-tests", json={"files": ["src/pkg/leaf.py"]}).status_code == 404
+        assert client.post("/api/project/p1/affected-tests", json={}).status_code == 400
+        both = client.post(
+            "/api/project/p1/affected-tests",
+            json={"files": ["src/pkg/leaf.py"], "refspec": "HEAD"},
+        )
+        assert both.status_code == 400
+        depth = client.post(
+            "/api/project/p1/affected-tests",
+            json={"files": ["src/pkg/leaf.py"], "depth": 0},
+        )
+        assert depth.status_code == 400
+        bad_ref = client.post(
+            "/api/project/p1/affected-tests", json={"refspec": "HEAD~99"}
+        )
+        assert bad_ref.status_code == 400
+        assert "cannot diff" in bad_ref.json()["error"]

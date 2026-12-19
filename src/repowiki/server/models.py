@@ -46,3 +46,10 @@ class FileReference(BaseModel):
 class DiffRequest(BaseModel):
     # anything `git diff` accepts: HEAD, HEAD~3, main...feature, a sha, ...
     refspec: str = "HEAD"
+
+
+class AffectedTestsRequest(BaseModel):
+    files: list[str] = Field(default_factory=list)
+    refspec: str | None = None
+    depth: int | None = None
+    explain: bool = False
