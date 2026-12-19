@@ -277,3 +277,43 @@ export async function getDiffReview(projectId: string, refspec: string): Promise
   });
   return res.json();
 }
+
+export interface AffectedTestHit {
+  path: string;
+  hops: number;
+  witness?: string[];
+}
+
+export interface AffectedChangedEntry {
+  path: string;
+  change: string;
+  old_path?: string;
+  tests: AffectedTestHit[];
+}
+
+export interface AffectedTestsResponse {
+  root: string;
+  changed: AffectedChangedEntry[];
+  tests: string[];
+  unindexed: string[];
+  error?: string;
+}
+
+export interface AffectedTestsRequest {
+  files?: string[];
+  refspec?: string;
+  depth?: number;
+  explain?: boolean;
+}
+
+export async function getAffectedTests(
+  projectId: string,
+  req: AffectedTestsRequest,
+): Promise<AffectedTestsResponse> {
+  const res = await fetch(`${BASE}/project/${projectId}/affected-tests`, {
+    method: "POST",
+    headers: getHeaders(),
+    body: JSON.stringify(req),
+  });
+  return res.json();
+}

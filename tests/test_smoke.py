@@ -384,6 +384,10 @@ def check_installed_trace(wheel):
                 "/api/project/wheel-fixture/calls", params={"symbol": f"{middle}:evaluate"}
             )
             hotspots_api = client.get("/api/project/wheel-fixture/hotspots")
+            affected_api = client.post(
+                "/api/project/wheel-fixture/affected-tests",
+                json={"files": [leaf], "explain": True},
+            )
         assert calls_result.status_code == 200
         assert calls_result.json() == {
             "symbol": f"{middle}:evaluate",
@@ -395,6 +399,12 @@ def check_installed_trace(wheel):
             "root": "wheel-fixture", "commits": 0, "source": None, "available": False,
             "min_commits": 10, "entries": [],
         }
+        assert affected_api.status_code == 200
+        assert affected_api.json()["changed"] == [{
+            "path": leaf,
+            "change": "M",
+            "tests": [],
+        }]
         app_module._projects.clear()
         static_ui_has_calls = any(
             "Call relations" in asset.read_text(encoding="utf-8", errors="ignore")
@@ -406,6 +416,11 @@ def check_installed_trace(wheel):
             for asset in (package / "server/static/assets").glob("*.js")
         )
         assert static_ui_has_hotspots
+        static_ui_has_affected_tests = any(
+            "Affected Tests" in asset.read_text(encoding="utf-8", errors="ignore")
+            for asset in (package / "server/static/assets").glob("*.js")
+        )
+        assert static_ui_has_affected_tests
     print(json.dumps({"traceExit": result.returncode, "impactExit": impact.returncode,
                       "acyclicCheckExit": acyclic.returncode, "cycleCheckExit": cyclic.returncode,
                       "importCheckExit": checked.returncode, "importRulesExit": rules_result.returncode,
@@ -421,6 +436,8 @@ def check_installed_trace(wheel):
                       "relativeCleanExit": relative_clean.returncode, "relativeBrokenExit": relative_broken.returncode,
                       "callsApiExit": calls_result.status_code, "staticUiHasCallRelations": static_ui_has_calls,
                       "hotspotsApiExit": hotspots_api.status_code, "staticUiHasHotspots": static_ui_has_hotspots,
+                      "affectedApiExit": affected_api.status_code,
+                      "staticUiHasAffectedTests": static_ui_has_affected_tests,
                       "version": repowiki.__version__, "wheelSha256": hashlib.sha256(wheel.read_bytes()).hexdigest(),
                       "packageRoot": str(package)}))
 
