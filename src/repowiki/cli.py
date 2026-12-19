@@ -547,6 +547,60 @@ def static_call_path(repo: str, source: str, target: str, fmt: str):
         click.echo(" -> ".join(path))
 
 
+@cli.command(name="dataflow")
+@click.argument("repo", type=click.Path(exists=True, file_okay=False))
+@click.option(
+    "--format", "fmt", type=click.Choice(["text", "json"]), default="text", show_default=True
+)
+def static_dataflow(repo: str, fmt: str):
+    """List which functions create and receive each project class.
+
+    Uses the same deterministic Python AST as the wiki data-flow diagram:
+    constructor calls and return annotations mark producers, parameter
+    annotations mark consumers. Zero LLM calls.
+    """
+    import json
+
+    from repowiki.core.dataflow import build_dataflow_edges, class_flows
+    from repowiki.core.models import ProjectContext, ScanReport
+    from repowiki.core.scanner import scan_directory
+
+    report = ScanReport()
+    files = scan_directory(repo, report=report)
+    project = ProjectContext(name=repo, root=repo, files=files)
+    edges = build_dataflow_edges(project, cap=False)
+    if report.partial:
+        click.echo(f"Partial coverage: {report.summary_line()}", err=True)
+
+    flows = class_flows(edges)
+    if fmt == "json":
+        payload = {
+            "root": repo,
+            "classes": [
+                {
+                    "class": flow.node,
+                    "producers": list(flow.producers),
+                    "consumers": list(flow.consumers),
+                }
+                for flow in flows
+            ],
+        }
+        if report.partial:
+            payload["partial_coverage"] = report.summary_line()
+        click.echo(json.dumps(payload, ensure_ascii=False))
+        return
+    if not flows:
+        click.echo("No static data-flow edges in the scanned Python graph.")
+        return
+    click.echo("Data flow through project classes (producers create; consumers receive):")
+    for flow in flows:
+        click.echo(f"  {flow.node}")
+        if flow.producers:
+            click.echo(f"    producers: {', '.join(flow.producers)}")
+        if flow.consumers:
+            click.echo(f"    consumers: {', '.join(flow.consumers)}")
+
+
 @cli.command(name="symbols")
 @click.argument("repo", type=click.Path(exists=True, file_okay=False))
 @click.argument("query")

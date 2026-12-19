@@ -351,6 +351,37 @@ def check_installed_trace(wheel):
             "witness": ["src/pkg/test_leaf.py", "src/pkg/leaf.py"],
         }]
 
+        dataflow_repo = Path(work) / "dataflow-fixture"
+        dataflow_repo.mkdir()
+        (dataflow_repo / "models.py").write_text("class Config:\n    pass\n", encoding="utf-8")
+        (dataflow_repo / "app.py").write_text(
+            "from models import Config\n\n"
+            "def load() -> Config:\n"
+            "    return Config()\n\n"
+            "def run(cfg: Config) -> None:\n"
+            "    pass\n",
+            encoding="utf-8",
+        )
+        dataflow_result = subprocess.run(
+            [str(cli), "dataflow", str(dataflow_repo), "--format", "json"],
+            cwd=work, env=env, capture_output=True, text=True, encoding="utf-8", check=True, timeout=20,
+        )
+        assert not dataflow_result.stderr, dataflow_result.stderr
+        assert json.loads(dataflow_result.stdout) == {
+            "root": str(dataflow_repo),
+            "classes": [{
+                "class": "models.py:Config",
+                "producers": ["app.py:load"],
+                "consumers": ["app.py:run"],
+            }],
+        }
+        dataflow_text = subprocess.run(
+            [str(cli), "dataflow", str(dataflow_repo)],
+            cwd=work, env=env, capture_output=True, text=True, encoding="utf-8", check=True, timeout=20,
+        )
+        assert "models.py:Config" in dataflow_text.stdout
+        assert "producers: app.py:load" in dataflow_text.stdout
+
         from fastapi.testclient import TestClient
 
         from repowiki.core.cache import Cache
@@ -438,6 +469,8 @@ def check_installed_trace(wheel):
                       "hotspotsApiExit": hotspots_api.status_code, "staticUiHasHotspots": static_ui_has_hotspots,
                       "affectedApiExit": affected_api.status_code,
                       "staticUiHasAffectedTests": static_ui_has_affected_tests,
+                      "dataflowExit": dataflow_result.returncode,
+                      "dataflowTextExit": dataflow_text.returncode,
                       "version": repowiki.__version__, "wheelSha256": hashlib.sha256(wheel.read_bytes()).hexdigest(),
                       "packageRoot": str(package)}))
 

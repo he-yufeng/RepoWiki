@@ -16,6 +16,7 @@ rather than guessed. The graph is for orientation, not proof.
 from __future__ import annotations
 
 import ast
+from dataclasses import dataclass
 
 from .callgraph import _collect_defs, _Def, _explicit_imports, _mermaid_id
 from .graph import _build_python_src_index
@@ -38,7 +39,9 @@ def _annotation_names(node: ast.AST | None) -> set[str]:
     return {n.id for n in ast.walk(node) if isinstance(n, ast.Name)}
 
 
-def build_dataflow_edges(project: ProjectContext) -> dict[str, set[str]]:
+def build_dataflow_edges(
+    project: ProjectContext, *, cap: bool = True
+) -> dict[str, set[str]]:
     """Return producer -> consumer edges routed through the shared class.
 
     Keys and values are node ids (`file:qualname` for functions and classes
@@ -118,6 +121,9 @@ def build_dataflow_edges(project: ProjectContext) -> dict[str, set[str]]:
             # a function that both creates and receives the same class is the
             # common "transform" shape; neither edge adds orientation value
 
+    if not cap:
+        return {s: ds for s, ds in edges.items() if ds}
+
     # cap by degree so the render stays a map, not a hairball
     degree: dict[str, int] = {}
     for src, dsts in edges.items():
@@ -136,6 +142,36 @@ def build_dataflow_edges(project: ProjectContext) -> dict[str, set[str]]:
         if budget <= 0:
             break
     return {s: ds for s, ds in pruned.items() if ds}
+
+
+@dataclass(frozen=True)
+class ClassFlow:
+    """One project class with the functions that create and receive it."""
+
+    node: str
+    producers: tuple[str, ...]
+    consumers: tuple[str, ...]
+
+
+def class_flows(edges: dict[str, set[str]]) -> list[ClassFlow]:
+    """Group data-flow edges into one record per class, sorted by node id."""
+    producers: dict[str, set[str]] = {}
+    consumers: dict[str, set[str]] = {}
+    for source, targets in edges.items():
+        for target in targets:
+            if _is_class_node(target):
+                producers.setdefault(target, set()).add(source)
+            elif _is_class_node(source):
+                consumers.setdefault(source, set()).add(target)
+    nodes = sorted(producers.keys() | consumers.keys())
+    return [
+        ClassFlow(
+            node=node,
+            producers=tuple(sorted(producers.get(node, ()))),
+            consumers=tuple(sorted(consumers.get(node, ()))),
+        )
+        for node in nodes
+    ]
 
 
 def to_mermaid(edges: dict[str, set[str]]) -> str:
