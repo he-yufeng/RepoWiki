@@ -66,6 +66,7 @@ repowiki serve ./my-project   # 可选：启动时直接加载一个项目
 - **受影响测试**：`repowiki affected-tests` 按静态导入图把改动文件映射到能到达它的测试文件。可以直接传仓库相对路径，或用 `--diff REFSPEC` 取 git 改动，`--depth` 限制跳数，支持文本和 JSON；加 `--explain` 会为每个受影响测试给出到改动文件的一条最短导入路径。中间 helper 只用于传递，结果只列测试文件；未索引的路径单独列出。Web UI 侧栏和 Diff Review 页面也能打开同样的报告。
 - **静态调用方**：`repowiki callers` 回答哪些函数调用了某个 Python 符号，沿用调用图已有的同文件、`self.` 方法和显式 import 解析规则。加 `--transitive`（可配 `--depth N`）可继续追间接调用方，结果按最短跳数稳定排序，并为每个调用方给出一条最短 witness 路径。裸函数名有歧义时要求补全路径和类名；CLI 查询使用完整图，不受 Mermaid 展示节点的裁剪预算影响。
 - **静态调用链**：`repowiki callpath` 沿同一张调用图从一个函数走到另一个函数，打印一条稳定最短路线。两端都已索引但无路时返回 `null` 而不是报错，把"没有路径"和"符号不存在"分开。它描述扫描器解析出的调用边，不代表运行时分派。
+- **类数据流**：`repowiki dataflow` 列出每个项目类的 `producers`（构造函数调用或返回类型标注所在函数）和 `consumers`（接收该类参数标注的函数），与 wiki 架构页的数据流图使用同一份确定性 Python AST 视图。JSON 按类节点 id 排序，每个类给出已排序的 `producers` 和 `consumers` 列表；全程零 LLM 调用，CLI 结果也不受 Mermaid 展示预算截断。
 - **离线符号搜索**：`repowiki symbols` 按不区分大小写的名称子串查找 Python 类、函数和类方法，给出签名和精确源码行区间。可以按类型过滤、限制条数，JSON 同时给出命中总数和是否截断，全程不调用模型。
 - **相对导入检查**：`repowiki relative-imports` 找出本地模块目标不存在的显式 Python 相对导入，给出源码行和 CI 退出码。空模块和命名空间包都能识别，不执行被检查的仓库。
 - **知识卡片**：卡片页把每个模块压成一张卡片：一句话用途、文件数、暴露的符号与关键概念、模块内链接、最先该打开的入口文件；仓库有可用 git 历史时，还会标出提交次数最多的改动热点文件。在长文档之前先翻一遍卡片，是挑入口最快的方式。
@@ -96,6 +97,7 @@ repowiki affected-tests . --diff main...HEAD  # 通过导入关系受改动影�
 repowiki hotspots .                # 一直改、且很多文件 import 的热点文件
 repowiki hotspots . --format json  # 改动频率 × 爆炸半径，交给 agent
 repowiki hotspots . --since 30d    # 只看最近 30 天内的改动热点
+repowiki dataflow . --format json  # 哪些函数创建、哪些函数接收每个类
 repowiki scan . --site             # 在 Markdown 导出基础上生成 GitHub Pages 加载页
 ```
 
@@ -132,6 +134,14 @@ repowiki callpath . src/repowiki/core/callgraph.py:build_call_edges src/repowiki
 ```
 
 `callpath` 回答一个函数怎样通过调用到达另一个函数；`trace` 只看文件之间的 import。两端都用和 `callers` 相同的规则解析，只返回一条确定性的最短路线，不会因为遇到环或字典序更靠前的长分支而绕远。JSON 包含 `source`、`target`、`path` 和 `hops`；函数到自身是单节点路径、`0` 跳，两端都已索引但无路时这两个字段为 `null`。未知或歧义端点会报用法错误，并指出是哪一端需要修正。结果只表示静态扫描器找到的调用边，不代表运行时分派或执行可达性；扫描不完整时仍把提示写到 stderr，stdout 保持 JSON。
+
+### 追踪类数据流
+
+```bash
+repowiki dataflow . --format json
+```
+
+`dataflow` 读取与 wiki 架构页渲染相同的确定性 Python AST 视图：对每个项目类给出创建它的函数（构造函数调用或返回类型标注）和接收它的函数（参数类型标注）。JSON 包含 `root` 和按类节点 id 排序的 `classes` 数组，每项带已排序的 `producers` 和 `consumers` 列表。只列出至少参与一条边的类；同一个函数既创建又接收同一类时视为 transform，不产生该类的边；CLI 使用完整图，不受 Mermaid 展示预算影响。有歧义的名字或动态构造不会被猜测，扫描不完整时仍只在 stderr 提示，stdout 保持 JSON。
 
 ### 搜索 Python 符号
 
@@ -341,7 +351,7 @@ python evals/run_eval.py
 
 ## 后续规划
 
-生成、Web 界面、图表这几块已经能用，页面之间互相链接，重跑只重新生成源码有变化的页面，`scan --site` 能一键导出可直接部署 GitHub Pages 的静态站点，仓库地图和 diff 评审顺序在 CLI 和 Web 界面里都能跑。架构页在模型写的图之外还带两张确定性 AST 视图：Python 调用图（谁调谁）和数据流图（项目里的每个类，谁创建它、谁接收它），另有一张测试地图页索引哪些测试文件 import 了哪些源码文件——都走 AST 而不是让模型猜，所以即使带模型的部分来自缓存，结构性信息也始终是对的。
+生成、Web 界面、图表这几块已经能用，页面之间互相链接，重跑只重新生成源码有变化的页面，`scan --site` 能一键导出可直接部署 GitHub Pages 的静态站点，仓库地图和 diff 评审顺序在 CLI 和 Web 界面里都能跑。架构页在模型写的图之外还带两张确定性 AST 视图：Python 调用图（谁调谁）和数据流图（项目里的每个类，谁创建它、谁接收它），`repowiki dataflow` 在终端提供同一份数据流视图，另有一张测试地图页索引哪些测试文件 import 了哪些源码文件——都走 AST 而不是让模型猜，所以即使带模型的部分来自缓存，结构性信息也始终是对的。
 
 ## 相关项目
 

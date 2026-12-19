@@ -69,6 +69,7 @@ RepoWiki respects `.gitignore` and `.repowikiignore` during scans. It also skips
 - **Web call relations**: every entry in the web Symbol Index now has a `calls` link to a direct caller/callee view. Follow a qualified node in either direction without losing the static-call context; ambiguous short names offer the exact candidates instead of guessing. The page uses the same scanner-resolved graph as the CLI and clearly excludes dynamic dispatch.
 - **Web hotspots**: the sidebar's Hotspots button shows the same churn × blast radius ranking as `repowiki hotspots`, with touches, direct importers, the score formula, and links into each file. Filter the view to a recent window, and when local history is thin ask the server to fetch bounded GitHub commit counts. A remote project scanned from a URL can use that fallback without a full clone.
 - **Static call path**: `repowiki callpath` follows that same call graph from one function to another and prints one stable shortest route. Indexed definitions with no route return `null` instead of an error, so an honest "no path" is distinguishable from an unknown symbol. It reports scanner-resolved calls, not runtime dispatch.
+- **Class data flow**: `repowiki dataflow` lists, for each project class, the functions that create it (constructor calls or return annotations) and the functions that receive it (parameter annotations), using the same deterministic Python AST as the wiki data-flow diagram. JSON gives each class with sorted `producers` and `consumers` lists; zero LLM calls, and no Mermaid rendering budget truncates the CLI view.
 - **Offline symbol search**: `repowiki symbols` finds Python classes, functions and class methods by a case-insensitive name substring, with signatures and exact source line ranges. Filter by kind or cap the result count; JSON includes the total and whether it was truncated. No LLM calls.
 - **Relative import check**: `repowiki relative-imports` finds explicit Python relative imports whose local module target is missing, with source lines and CI exit codes. It accepts empty modules and namespace packages without executing the repository.
 - **Knowledge cards**: a cards page distills every module to one card: purpose, file count, the symbols and concepts it exposes, its internal links, the entry file to open first, and, when the repo has usable git history, the files with the most commits. It is the fastest way to pick a starting point before reading anything longer.
@@ -98,6 +99,7 @@ repowiki affected-tests . --diff main...HEAD  # tests that reach changed files t
 repowiki hotspots .                # files that keep changing and many files import
 repowiki hotspots . --format json  # churn x blast radius for agents
 repowiki hotspots . --since 30d    # rank churn inside the last 30 days
+repowiki dataflow . --format json  # which functions create and receive each class
 repowiki scan . --site             # markdown export plus a GitHub Pages-ready loader
 ```
 
@@ -142,6 +144,14 @@ repowiki callpath . src/repowiki/core/callgraph.py:build_call_edges src/repowiki
 ```
 
 `callpath` answers how one function reaches another through calls, where `trace` only follows file imports. It resolves both endpoints with the same rules as `callers` and returns one deterministic shortest route, so a loop or a longer lexicographically earlier branch cannot take over the answer. JSON contains `source`, `target`, `path` and `hops`; a function reaching itself is a single-node path with `0` hops, and an indexed pair with no route returns `null` for both fields. Unknown or ambiguous endpoints are usage errors that name the side to fix. The result describes edges found by the static scanner, not runtime dispatch or execution reachability, and partial scans still warn on stderr so stdout stays JSON.
+
+### Trace data flow through classes
+
+```bash
+repowiki dataflow . --format json
+```
+
+`dataflow` reads the same deterministic Python AST view that the wiki architecture page renders: for each project class it reports the functions that create it (a constructor call or a return annotation) and the functions that receive it (a parameter annotation). JSON contains `root` and a `classes` array sorted by class node id, each with sorted `producers` and `consumers` lists. Only classes that take part in at least one edge are listed, a function that both creates and receives the same class is treated as a transform and omitted from that class's edges, and the CLI sees the complete graph rather than the Mermaid rendering budget. Ambiguous names or dynamic construction stay unresolved instead of being guessed, and partial scans still warn on stderr so stdout stays JSON.
 
 ### Search Python symbols
 
@@ -357,7 +367,7 @@ retrieval change.
 
 ## Roadmap
 
-Generation, the web interface, and the diagrams work, pages link to each other, re-runs only regenerate the pages whose source changed, `scan --site` exports a GitHub Pages-ready site, and the repo map plus diff review order run in both the CLI and the web UI. Two deterministic AST-derived views ship in the architecture page alongside the model-written diagrams: a Python call graph (who calls whom) and a data-flow graph (for each project class, which functions create it and which receive it), and a Test Map page indexes which test files import which source files, so the structural picture stays correct even when the LLM-written parts come from cache.
+Generation, the web interface, and the diagrams work, pages link to each other, re-runs only regenerate the pages whose source changed, `scan --site` exports a GitHub Pages-ready site, and the repo map plus diff review order run in both the CLI and the web UI. Two deterministic AST-derived views ship in the architecture page alongside the model-written diagrams: a Python call graph (who calls whom) and a data-flow graph (for each project class, which functions create it and which receive it), and `repowiki dataflow` exposes that data-flow view from the terminal; a Test Map page indexes which test files import which source files, so the structural picture stays correct even when the LLM-written parts come from cache.
 
 ## Related Projects
 
