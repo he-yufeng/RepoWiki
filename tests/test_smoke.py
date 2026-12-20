@@ -386,6 +386,7 @@ def check_installed_trace(wheel):
 
         from repowiki.core.cache import Cache
         from repowiki.core.models import FileInfo, ProjectContext
+        from repowiki.core.scanner import scan_directory
         from repowiki.server import app as app_module
         from repowiki.server.models import ProjectInfo
 
@@ -404,10 +405,21 @@ def check_installed_trace(wheel):
             ],
         )
         app_module.Cache = lambda: Cache(Path(work) / "cache.db")
+        dataflow_context = ProjectContext(
+            name="wheel-dataflow",
+            root=str(dataflow_repo),
+            files=scan_directory(str(dataflow_repo)),
+        )
         app_module._projects["wheel-fixture"] = {
             "info": ProjectInfo(id="wheel-fixture", name="wheel-fixture", status="done"),
             "wiki": None,
             "project": project_context,
+            "progress": [],
+        }
+        app_module._projects["wheel-dataflow"] = {
+            "info": ProjectInfo(id="wheel-dataflow", name="wheel-dataflow", status="done"),
+            "wiki": None,
+            "project": dataflow_context,
             "progress": [],
         }
         with TestClient(app_module.create_app(static_dir=package / "server/static")) as client:
@@ -419,6 +431,7 @@ def check_installed_trace(wheel):
                 "/api/project/wheel-fixture/affected-tests",
                 json={"files": [leaf], "explain": True},
             )
+            dataflow_api = client.get("/api/project/wheel-dataflow/dataflow")
         assert calls_result.status_code == 200
         assert calls_result.json() == {
             "symbol": f"{middle}:evaluate",
@@ -436,6 +449,15 @@ def check_installed_trace(wheel):
             "change": "M",
             "tests": [],
         }]
+        assert dataflow_api.status_code == 200
+        assert dataflow_api.json() == {
+            "root": "wheel-dataflow",
+            "classes": [{
+                "class": "models.py:Config",
+                "producers": ["app.py:load"],
+                "consumers": ["app.py:run"],
+            }],
+        }
         app_module._projects.clear()
         static_ui_has_calls = any(
             "Call relations" in asset.read_text(encoding="utf-8", errors="ignore")
@@ -452,6 +474,11 @@ def check_installed_trace(wheel):
             for asset in (package / "server/static/assets").glob("*.js")
         )
         assert static_ui_has_affected_tests
+        static_ui_has_dataflow = any(
+            "Data Flow" in asset.read_text(encoding="utf-8", errors="ignore")
+            for asset in (package / "server/static/assets").glob("*.js")
+        )
+        assert static_ui_has_dataflow
     print(json.dumps({"traceExit": result.returncode, "impactExit": impact.returncode,
                       "acyclicCheckExit": acyclic.returncode, "cycleCheckExit": cyclic.returncode,
                       "importCheckExit": checked.returncode, "importRulesExit": rules_result.returncode,
@@ -469,6 +496,8 @@ def check_installed_trace(wheel):
                       "hotspotsApiExit": hotspots_api.status_code, "staticUiHasHotspots": static_ui_has_hotspots,
                       "affectedApiExit": affected_api.status_code,
                       "staticUiHasAffectedTests": static_ui_has_affected_tests,
+                      "dataflowApiExit": dataflow_api.status_code,
+                      "staticUiHasDataflow": static_ui_has_dataflow,
                       "dataflowExit": dataflow_result.returncode,
                       "dataflowTextExit": dataflow_text.returncode,
                       "version": repowiki.__version__, "wheelSha256": hashlib.sha256(wheel.read_bytes()).hexdigest(),

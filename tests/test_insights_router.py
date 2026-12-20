@@ -354,3 +354,76 @@ def test_affected_tests_validates_inputs_and_project(monkeypatch, tmp_path):
         )
         assert bad_ref.status_code == 400
         assert "cannot diff" in bad_ref.json()["error"]
+
+
+# --- dataflow ---
+
+def _write_dataflow_repo(repo):
+    repo.mkdir()
+    (repo / "models.py").write_text(
+        "class Config:\n    pass\n\nclass Token:\n    pass\n\nclass Orphan:\n    pass\n",
+        encoding="utf-8",
+    )
+    (repo / "app.py").write_text(
+        "from models import Config, Token\n\n"
+        "def load() -> Config:\n"
+        "    return Config()\n\n"
+        "def run(cfg: Config) -> Token:\n"
+        "    return Token()\n",
+        encoding="utf-8",
+    )
+
+
+def test_dataflow_returns_class_producers_and_consumers(monkeypatch, tmp_path):
+    repo = tmp_path / "repo"
+    _write_dataflow_repo(repo)
+    _seed_project(monkeypatch, repo)
+
+    with _client(monkeypatch, tmp_path) as client:
+        resp = client.get("/api/project/p1/dataflow")
+        missing = client.get("/api/project/nope/dataflow")
+
+    assert resp.status_code == 200
+    assert resp.json() == {
+        "root": "demo",
+        "classes": [
+            {
+                "class": "models.py:Config",
+                "producers": ["app.py:load"],
+                "consumers": ["app.py:run"],
+            },
+            {
+                "class": "models.py:Token",
+                "producers": ["app.py:run"],
+                "consumers": [],
+            },
+        ],
+    }
+    assert missing.status_code == 404
+
+
+def test_dataflow_is_not_truncated_by_the_mermaid_budget(monkeypatch, tmp_path):
+    repo = tmp_path / "repo"
+    repo.mkdir()
+    lines = [f"class C{index:03d}:\n    pass\n\n" for index in range(130)]
+    for index in range(130):
+        lines.append(
+            f"def make_{index:03d}() -> C{index:03d}:\n"
+            f"    return C{index:03d}()\n\n"
+            f"def use_{index:03d}(value: C{index:03d}) -> None:\n"
+            "    pass\n\n"
+        )
+    (repo / "flow.py").write_text("".join(lines), encoding="utf-8")
+    _seed_project(monkeypatch, repo)
+
+    with _client(monkeypatch, tmp_path) as client:
+        resp = client.get("/api/project/p1/dataflow")
+
+    assert resp.status_code == 200
+    classes = resp.json()["classes"]
+    assert len(classes) == 130
+    assert classes[-1] == {
+        "class": "flow.py:C129",
+        "producers": ["flow.py:make_129"],
+        "consumers": ["flow.py:use_129"],
+    }

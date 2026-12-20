@@ -10,6 +10,7 @@ import CallsView from "./pages/CallsView";
 import DiffView from "./pages/DiffView";
 import HotspotsView from "./pages/HotspotsView";
 import AffectedTestsView from "./pages/AffectedTestsView";
+import DataflowView from "./pages/DataflowView";
 
 export default function App() {
   return (
@@ -26,6 +27,7 @@ export default function App() {
         <Route path="/project/:id/diff" element={<DiffView />} />
         <Route path="/project/:id/hotspots" element={<HotspotsView />} />
         <Route path="/project/:id/affected-tests" element={<AffectedTestsView />} />
+        <Route path="/project/:id/dataflow" element={<DataflowView />} />
       </Routes>
     </BrowserRouter>
   );
