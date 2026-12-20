@@ -14,6 +14,7 @@ covered?".
 from __future__ import annotations
 
 import ast
+import os
 import re
 from dataclasses import dataclass, field
 
@@ -164,3 +165,34 @@ def build_test_map(project: ProjectContext) -> TestMap:
     )
     test_map.unreferencing_tests.sort()
     return test_map
+
+
+def serialize_test_map(test_map: TestMap, root: str) -> dict:
+    """JSON-ready report shared by the CLI and the web API."""
+    def posix(path: str) -> str:
+        return path.replace(os.sep, "/")
+
+    sources = [
+        {
+            "path": posix(source),
+            "tests": [
+                {"path": posix(ref.test), "symbols": sorted(ref.symbols)}
+                for ref in sorted(test_map.by_source[source], key=lambda item: item.test)
+            ],
+        }
+        for source in sorted(test_map.by_source)
+    ]
+    untested_sources = [posix(path) for path in test_map.untested_sources]
+    unreferencing_tests = [posix(path) for path in test_map.unreferencing_tests]
+    return {
+        "root": root,
+        "sources": sources,
+        "untested_sources": untested_sources,
+        "unreferencing_tests": unreferencing_tests,
+        "counts": {
+            "test_files": test_map.test_file_count,
+            "reached_sources": test_map.reached_source_count,
+            "untested_sources": len(untested_sources),
+            "unreferencing_tests": len(unreferencing_tests),
+        },
+    }

@@ -218,7 +218,7 @@ def test_map_report(repo: str, fmt: str, check: bool):
 
     from repowiki.core.models import ProjectContext, ScanReport
     from repowiki.core.scanner import scan_directory
-    from repowiki.core.testmap import build_test_map
+    from repowiki.core.testmap import build_test_map, serialize_test_map
 
     report = ScanReport()
     files = scan_directory(repo, report=report)
@@ -226,36 +226,11 @@ def test_map_report(repo: str, fmt: str, check: bool):
     if report.partial:
         click.echo(f"Partial coverage: {report.summary_line()}", err=True)
 
-    sources = [
-        {
-            "path": source.replace(os.sep, "/"),
-            "tests": [
-                {"path": ref.test.replace(os.sep, "/"), "symbols": sorted(ref.symbols)}
-                for ref in sorted(
-                    test_map.by_source[source], key=lambda item: item.test
-                )
-            ],
-        }
-        for source in sorted(test_map.by_source)
-    ]
-    untested_sources = [path.replace(os.sep, "/") for path in test_map.untested_sources]
-    unreferencing_tests = [
-        path.replace(os.sep, "/") for path in test_map.unreferencing_tests
-    ]
-    counts = {
-        "test_files": test_map.test_file_count,
-        "reached_sources": test_map.reached_source_count,
-        "untested_sources": len(test_map.untested_sources),
-        "unreferencing_tests": len(test_map.unreferencing_tests),
-    }
+    payload = serialize_test_map(test_map, repo)
+    sources = payload["sources"]
+    untested_sources = payload["untested_sources"]
+    unreferencing_tests = payload["unreferencing_tests"]
     if fmt == "json":
-        payload = {
-            "root": repo,
-            "sources": sources,
-            "untested_sources": untested_sources,
-            "unreferencing_tests": unreferencing_tests,
-            "counts": counts,
-        }
         if report.partial:
             payload["partial_coverage"] = report.summary_line()
         click.echo(json.dumps(payload, ensure_ascii=False))

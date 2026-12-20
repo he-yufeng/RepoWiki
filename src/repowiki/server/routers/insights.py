@@ -273,6 +273,18 @@ def get_import_cycles(project_id: str):
     }
 
 
+@router.get("/project/{project_id}/testmap")
+def get_test_map(project_id: str):
+    """test-to-source import map and both gap lists, the same as `repowiki testmap`."""
+    project, err = _project_or_404(project_id)
+    if err:
+        return err
+
+    from repowiki.core.testmap import build_test_map, serialize_test_map
+
+    return serialize_test_map(build_test_map(project), project.name)
+
+
 def _is_shallow_clone(root: str) -> bool:
     try:
         out = subprocess.run(

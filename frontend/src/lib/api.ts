@@ -350,3 +350,32 @@ export async function getImportCycles(projectId: string): Promise<ImportCyclesRe
   const res = await fetch(`${BASE}/project/${projectId}/cycles`, { headers: getHeaders() });
   return res.json();
 }
+
+export interface TestMapTestRef {
+  path: string;
+  symbols: string[];
+}
+
+export interface TestMapSource {
+  path: string;
+  tests: TestMapTestRef[];
+}
+
+export interface TestMapResponse {
+  root: string;
+  sources: TestMapSource[];
+  untested_sources: string[];
+  unreferencing_tests: string[];
+  counts: {
+    test_files: number;
+    reached_sources: number;
+    untested_sources: number;
+    unreferencing_tests: number;
+  };
+  error?: string;
+}
+
+export async function getTestMap(projectId: string): Promise<TestMapResponse> {
+  const res = await fetch(`${BASE}/project/${projectId}/testmap`, { headers: getHeaders() });
+  return res.json();
+}
