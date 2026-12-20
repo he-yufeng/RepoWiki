@@ -485,3 +485,44 @@ def test_cycles_returns_every_group(monkeypatch, tmp_path):
 
     assert resp.status_code == 200
     assert len(resp.json()["cycles"]) == 11
+
+
+# --- test map ---
+
+def test_testmap_route_returns_sources_gaps_and_counts(monkeypatch, tmp_path):
+    repo = tmp_path / "repo"
+    repo.mkdir()
+    (repo / "core.py").write_text("def answer():\n    return 42\n", encoding="utf-8")
+    (repo / "orphan.py").write_text("value = 1\n", encoding="utf-8")
+    (repo / "tests").mkdir()
+    (repo / "tests" / "test_core.py").write_text(
+        "from core import answer\n", encoding="utf-8"
+    )
+    (repo / "tests" / "test_empty.py").write_text(
+        "def test_nothing():\n    assert True\n", encoding="utf-8"
+    )
+    _seed_project(monkeypatch, repo)
+
+    with _client(monkeypatch, tmp_path) as client:
+        resp = client.get("/api/project/p1/testmap")
+        missing = client.get("/api/project/nope/testmap")
+
+    assert resp.status_code == 200
+    assert resp.json() == {
+        "root": "demo",
+        "sources": [
+            {
+                "path": "core.py",
+                "tests": [{"path": "tests/test_core.py", "symbols": ["answer"]}],
+            },
+        ],
+        "untested_sources": ["orphan.py"],
+        "unreferencing_tests": ["tests/test_empty.py"],
+        "counts": {
+            "test_files": 2,
+            "reached_sources": 1,
+            "untested_sources": 1,
+            "unreferencing_tests": 1,
+        },
+    }
+    assert missing.status_code == 404

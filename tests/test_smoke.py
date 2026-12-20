@@ -387,6 +387,19 @@ def check_installed_trace(wheel):
         (cycles_repo / "src" / "a.py").write_text("from .b import value\n", encoding="utf-8")
         (cycles_repo / "src" / "b.py").write_text("from .a import value\n", encoding="utf-8")
 
+        testmap_repo = Path(work) / "testmap-fixture"
+        (testmap_repo / "tests").mkdir(parents=True)
+        (testmap_repo / "core.py").write_text(
+            "def answer():\n    return 42\n", encoding="utf-8"
+        )
+        (testmap_repo / "orphan.py").write_text("value = 1\n", encoding="utf-8")
+        (testmap_repo / "tests" / "test_core.py").write_text(
+            "from core import answer\n", encoding="utf-8"
+        )
+        (testmap_repo / "tests" / "test_empty.py").write_text(
+            "def test_nothing():\n    assert True\n", encoding="utf-8"
+        )
+
         from fastapi.testclient import TestClient
 
         from repowiki.core.cache import Cache
@@ -420,6 +433,11 @@ def check_installed_trace(wheel):
             root=str(cycles_repo),
             files=scan_directory(str(cycles_repo)),
         )
+        testmap_context = ProjectContext(
+            name="wheel-testmap",
+            root=str(testmap_repo),
+            files=scan_directory(str(testmap_repo)),
+        )
         app_module._projects["wheel-fixture"] = {
             "info": ProjectInfo(id="wheel-fixture", name="wheel-fixture", status="done"),
             "wiki": None,
@@ -438,6 +456,12 @@ def check_installed_trace(wheel):
             "project": cycles_context,
             "progress": [],
         }
+        app_module._projects["wheel-testmap"] = {
+            "info": ProjectInfo(id="wheel-testmap", name="wheel-testmap", status="done"),
+            "wiki": None,
+            "project": testmap_context,
+            "progress": [],
+        }
         with TestClient(app_module.create_app(static_dir=package / "server/static")) as client:
             calls_result = client.get(
                 "/api/project/wheel-fixture/calls", params={"symbol": f"{middle}:evaluate"}
@@ -449,6 +473,7 @@ def check_installed_trace(wheel):
             )
             dataflow_api = client.get("/api/project/wheel-dataflow/dataflow")
             cycles_api = client.get("/api/project/wheel-cycles/cycles")
+            testmap_api = client.get("/api/project/wheel-testmap/testmap")
         assert calls_result.status_code == 200
         assert calls_result.json() == {
             "symbol": f"{middle}:evaluate",
@@ -483,6 +508,20 @@ def check_installed_trace(wheel):
                 "witness": ["src/a.py", "src/b.py", "src/a.py"],
             }],
         }
+        assert testmap_api.status_code == 200
+        assert testmap_api.json() == {
+            "root": "wheel-testmap",
+            "sources": [{
+                "path": "core.py",
+                "tests": [{"path": "tests/test_core.py", "symbols": ["answer"]}],
+            }],
+            "untested_sources": ["orphan.py"],
+            "unreferencing_tests": ["tests/test_empty.py"],
+            "counts": {
+                "test_files": 2, "reached_sources": 1,
+                "untested_sources": 1, "unreferencing_tests": 1,
+            },
+        }
         app_module._projects.clear()
         static_ui_has_calls = any(
             "Call relations" in asset.read_text(encoding="utf-8", errors="ignore")
@@ -509,6 +548,11 @@ def check_installed_trace(wheel):
             for asset in (package / "server/static/assets").glob("*.js")
         )
         assert static_ui_has_cycles
+        static_ui_has_testmap = any(
+            "Sources no test file imports" in asset.read_text(encoding="utf-8", errors="ignore")
+            for asset in (package / "server/static/assets").glob("*.js")
+        )
+        assert static_ui_has_testmap
     print(json.dumps({"traceExit": result.returncode, "impactExit": impact.returncode,
                       "acyclicCheckExit": acyclic.returncode, "cycleCheckExit": cyclic.returncode,
                       "importCheckExit": checked.returncode, "importRulesExit": rules_result.returncode,
@@ -530,6 +574,8 @@ def check_installed_trace(wheel):
                       "staticUiHasDataflow": static_ui_has_dataflow,
                       "cyclesApiExit": cycles_api.status_code,
                       "staticUiHasCycles": static_ui_has_cycles,
+                      "testmapApiExit": testmap_api.status_code,
+                      "staticUiHasTestMap": static_ui_has_testmap,
                       "dataflowExit": dataflow_result.returncode,
                       "dataflowTextExit": dataflow_text.returncode,
                       "version": repowiki.__version__, "wheelSha256": hashlib.sha256(wheel.read_bytes()).hexdigest(),
