@@ -227,6 +227,30 @@ def get_affected_tests(project_id: str, req: AffectedTestsRequest):
     }
 
 
+@router.get("/project/{project_id}/dataflow")
+def get_dataflow(project_id: str):
+    """class producers and consumers, the same analysis `repowiki dataflow` prints."""
+    project, err = _project_or_404(project_id)
+    if err:
+        return err
+
+    from repowiki.core.dataflow import build_dataflow_edges, class_flows
+
+    edges = build_dataflow_edges(project, cap=False)
+    flows = class_flows(edges)
+    return {
+        "root": project.name,
+        "classes": [
+            {
+                "class": flow.node,
+                "producers": list(flow.producers),
+                "consumers": list(flow.consumers),
+            }
+            for flow in flows
+        ],
+    }
+
+
 def _is_shallow_clone(root: str) -> bool:
     try:
         out = subprocess.run(

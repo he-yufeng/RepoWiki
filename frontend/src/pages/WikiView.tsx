@@ -66,6 +66,7 @@ export default function WikiView() {
         onSymbols={() => navigate(`/project/${id}/symbols`)}
         onHotspots={() => navigate(`/project/${id}/hotspots`)}
         onAffectedTests={() => navigate(`/project/${id}/affected-tests`)}
+        onDataflow={() => navigate(`/project/${id}/dataflow`)}
       />
 
       {/* main content */}

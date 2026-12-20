@@ -317,3 +317,20 @@ export async function getAffectedTests(
   });
   return res.json();
 }
+
+export interface DataflowClass {
+  class: string;
+  producers: string[];
+  consumers: string[];
+}
+
+export interface DataflowResponse {
+  root: string;
+  classes: DataflowClass[];
+  error?: string;
+}
+
+export async function getDataflow(projectId: string): Promise<DataflowResponse> {
+  const res = await fetch(`${BASE}/project/${projectId}/dataflow`, { headers: getHeaders() });
+  return res.json();
+}
