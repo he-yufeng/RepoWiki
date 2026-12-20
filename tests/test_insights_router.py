@@ -427,3 +427,61 @@ def test_dataflow_is_not_truncated_by_the_mermaid_budget(monkeypatch, tmp_path):
         "producers": ["flow.py:make_129"],
         "consumers": ["flow.py:use_129"],
     }
+
+
+# --- import cycles ---
+
+def _write_cycles_repo(repo):
+    repo.mkdir()
+    files = {
+        "src/a.py": "from .b import value\n",
+        "src/b.py": "from .a import value\n",
+        "src/c.py": "from .d import value\n",
+        "src/d.py": "from .c import value\n",
+        "src/entry.py": "from .a import value\n",
+    }
+    for name, text in files.items():
+        path = repo / name
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(text, encoding="utf-8")
+
+
+def test_cycles_returns_groups_and_real_closed_paths(monkeypatch, tmp_path):
+    repo = tmp_path / "repo"
+    _write_cycles_repo(repo)
+    _seed_project(monkeypatch, repo)
+
+    with _client(monkeypatch, tmp_path) as client:
+        resp = client.get("/api/project/p1/cycles")
+        missing = client.get("/api/project/nope/cycles")
+
+    assert resp.status_code == 200
+    assert resp.json() == {
+        "root": "demo",
+        "cycles": [
+            {
+                "files": ["src/a.py", "src/b.py"],
+                "witness": ["src/a.py", "src/b.py", "src/a.py"],
+            },
+            {
+                "files": ["src/c.py", "src/d.py"],
+                "witness": ["src/c.py", "src/d.py", "src/c.py"],
+            },
+        ],
+    }
+    assert missing.status_code == 404
+
+
+def test_cycles_returns_every_group(monkeypatch, tmp_path):
+    repo = tmp_path / "repo"
+    repo.mkdir()
+    for index in range(11):
+        (repo / f"p{index}.py").write_text(f"from .q{index} import value\n", encoding="utf-8")
+        (repo / f"q{index}.py").write_text(f"from .p{index} import value\n", encoding="utf-8")
+    _seed_project(monkeypatch, repo)
+
+    with _client(monkeypatch, tmp_path) as client:
+        resp = client.get("/api/project/p1/cycles")
+
+    assert resp.status_code == 200
+    assert len(resp.json()["cycles"]) == 11

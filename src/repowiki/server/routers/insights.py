@@ -251,6 +251,28 @@ def get_dataflow(project_id: str):
     }
 
 
+@router.get("/project/{project_id}/cycles")
+def get_import_cycles(project_id: str):
+    """circular import groups and one closed path each, the same as `repowiki cycles`."""
+    project, err = _project_or_404(project_id)
+    if err:
+        return err
+
+    from repowiki.core.graph import DependencyGraph
+
+    cycles = DependencyGraph.build_from_project(project).import_cycles()
+    return {
+        "root": project.name,
+        "cycles": [
+            {
+                "files": [path.replace(os.sep, "/") for path in members],
+                "witness": [path.replace(os.sep, "/") for path in witness],
+            }
+            for members, witness in cycles
+        ],
+    }
+
+
 def _is_shallow_clone(root: str) -> bool:
     try:
         out = subprocess.run(

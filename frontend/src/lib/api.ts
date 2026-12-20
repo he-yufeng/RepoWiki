@@ -334,3 +334,19 @@ export async function getDataflow(projectId: string): Promise<DataflowResponse> 
   const res = await fetch(`${BASE}/project/${projectId}/dataflow`, { headers: getHeaders() });
   return res.json();
 }
+
+export interface ImportCycle {
+  files: string[];
+  witness: string[];
+}
+
+export interface ImportCyclesResponse {
+  root: string;
+  cycles: ImportCycle[];
+  error?: string;
+}
+
+export async function getImportCycles(projectId: string): Promise<ImportCyclesResponse> {
+  const res = await fetch(`${BASE}/project/${projectId}/cycles`, { headers: getHeaders() });
+  return res.json();
+}
