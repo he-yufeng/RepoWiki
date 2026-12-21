@@ -256,6 +256,74 @@ def test_map_report(repo: str, fmt: str, check: bool):
         click.get_current_context().exit(2)
 
 
+@cli.command(name="dead-code")
+@click.argument("repo", type=click.Path(exists=True, file_okay=False))
+@click.option(
+    "--format",
+    "fmt",
+    type=click.Choice(["text", "json"]),
+    default="text",
+    show_default=True,
+)
+@click.option(
+    "--check",
+    is_flag=True,
+    help="Exit 1 for unreferenced definitions, or 2 for incomplete analysis with none found.",
+)
+def dead_code_report(repo: str, fmt: str, check: bool):
+    """List top-level Python functions and classes with no static references."""
+    import json
+
+    from repowiki.core.deadcode import build_dead_code_report, serialize_dead_code
+    from repowiki.core.models import ProjectContext, ScanReport
+    from repowiki.core.scanner import scan_directory
+
+    scan_report = ScanReport()
+    files = scan_directory(repo, report=scan_report)
+    code_report = build_dead_code_report(ProjectContext(name=repo, root=repo, files=files))
+
+    partial = []
+    if scan_report.partial:
+        partial.append(scan_report.summary_line())
+        click.echo(f"Partial coverage: {scan_report.summary_line()}", err=True)
+    for error in code_report.parse_errors:
+        click.echo(f"Python parse skipped {error['path']}: {error['error']}", err=True)
+    if code_report.parse_errors:
+        partial.append(f"{len(code_report.parse_errors)} Python file(s) could not be parsed")
+
+    payload = serialize_dead_code(code_report, repo)
+    if partial:
+        payload["partial_coverage"] = "; ".join(partial)
+    if fmt == "json":
+        click.echo(json.dumps(payload, ensure_ascii=False))
+    elif payload["unreferenced"]:
+        click.echo(
+            f"{payload['counts']['unreferenced']} unreferenced top-level definition(s) across "
+            f"{payload['counts']['definitions']} definition(s) in "
+            f"{payload['counts']['python_files']} Python file(s):"
+        )
+        for item in payload["unreferenced"]:
+            click.echo(f"  {item['path']}:{item['line']}  {item['kind']} {item['name']}")
+        click.echo(
+            "Static Python name references only; decorated definitions count as used, "
+            "tests are not candidates, and dynamic lookup or plugin entry points are not followed."
+        )
+    else:
+        click.echo(
+            f"No unreferenced top-level definitions in {payload['counts']['definitions']} "
+            f"definition(s) across {payload['counts']['python_files']} Python file(s)."
+        )
+        click.echo(
+            "Static Python name references only; decorated definitions count as used, "
+            "tests are not candidates, and dynamic lookup or plugin entry points are not followed."
+        )
+
+    if check and payload["unreferenced"]:
+        click.get_current_context().exit(1)
+    if check and partial:
+        click.get_current_context().exit(2)
+
+
 @cli.command(name="trace")
 @click.argument("repo", type=click.Path(exists=True, file_okay=False))
 @click.argument("source")

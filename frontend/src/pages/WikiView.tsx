@@ -69,6 +69,7 @@ export default function WikiView() {
         onDataflow={() => navigate(`/project/${id}/dataflow`)}
         onCycles={() => navigate(`/project/${id}/cycles`)}
         onTestMap={() => navigate(`/project/${id}/testmap`)}
+        onDeadCode={() => navigate(`/project/${id}/dead-code`)}
       />
 
       {/* main content */}

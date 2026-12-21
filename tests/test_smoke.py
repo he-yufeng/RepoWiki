@@ -42,6 +42,7 @@ def check_installed_trace(wheel):
             "core/callgraph.py",
             "core/affected.py",
             "core/testmap.py",
+            "core/deadcode.py",
             "core/dataflow.py",
             "core/symbols.py",
             "core/relative_imports.py",
@@ -400,6 +401,35 @@ def check_installed_trace(wheel):
             "def test_nothing():\n    assert True\n", encoding="utf-8"
         )
 
+        deadcode_repo = Path(work) / "deadcode-fixture"
+        deadcode_repo.mkdir()
+        (deadcode_repo / "main.py").write_text(
+            "from alive import helper\n\nhelper()\n", encoding="utf-8"
+        )
+        (deadcode_repo / "alive.py").write_text(
+            "def helper():\n    return 1\n", encoding="utf-8"
+        )
+        (deadcode_repo / "unused.py").write_text(
+            "def orphan():\n    return 2\n\nclass Leftover:\n    pass\n",
+            encoding="utf-8",
+        )
+        deadcode_result = subprocess.run(
+            [str(cli), "dead-code", str(deadcode_repo), "--format", "json"],
+            cwd=work, env=env, capture_output=True, text=True, encoding="utf-8", check=True, timeout=20,
+        )
+        assert not deadcode_result.stderr, deadcode_result.stderr
+        assert json.loads(deadcode_result.stdout) == {
+            "root": str(deadcode_repo),
+            "unreferenced": [
+                {"path": "unused.py", "name": "orphan", "kind": "function", "line": 1, "end_line": 2},
+                {"path": "unused.py", "name": "Leftover", "kind": "class", "line": 4, "end_line": 5},
+            ],
+            "counts": {
+                "python_files": 3, "definitions": 3, "unreferenced": 2, "parse_errors": 0,
+            },
+            "parse_errors": [],
+        }
+
         from fastapi.testclient import TestClient
 
         from repowiki.core.cache import Cache
@@ -438,6 +468,11 @@ def check_installed_trace(wheel):
             root=str(testmap_repo),
             files=scan_directory(str(testmap_repo)),
         )
+        deadcode_context = ProjectContext(
+            name="wheel-deadcode",
+            root=str(deadcode_repo),
+            files=scan_directory(str(deadcode_repo)),
+        )
         app_module._projects["wheel-fixture"] = {
             "info": ProjectInfo(id="wheel-fixture", name="wheel-fixture", status="done"),
             "wiki": None,
@@ -462,6 +497,12 @@ def check_installed_trace(wheel):
             "project": testmap_context,
             "progress": [],
         }
+        app_module._projects["wheel-deadcode"] = {
+            "info": ProjectInfo(id="wheel-deadcode", name="wheel-deadcode", status="done"),
+            "wiki": None,
+            "project": deadcode_context,
+            "progress": [],
+        }
         with TestClient(app_module.create_app(static_dir=package / "server/static")) as client:
             calls_result = client.get(
                 "/api/project/wheel-fixture/calls", params={"symbol": f"{middle}:evaluate"}
@@ -474,6 +515,7 @@ def check_installed_trace(wheel):
             dataflow_api = client.get("/api/project/wheel-dataflow/dataflow")
             cycles_api = client.get("/api/project/wheel-cycles/cycles")
             testmap_api = client.get("/api/project/wheel-testmap/testmap")
+            deadcode_api = client.get("/api/project/wheel-deadcode/dead-code")
         assert calls_result.status_code == 200
         assert calls_result.json() == {
             "symbol": f"{middle}:evaluate",
@@ -522,6 +564,18 @@ def check_installed_trace(wheel):
                 "untested_sources": 1, "unreferencing_tests": 1,
             },
         }
+        assert deadcode_api.status_code == 200
+        assert deadcode_api.json() == {
+            "root": "wheel-deadcode",
+            "unreferenced": [
+                {"path": "unused.py", "name": "orphan", "kind": "function", "line": 1, "end_line": 2},
+                {"path": "unused.py", "name": "Leftover", "kind": "class", "line": 4, "end_line": 5},
+            ],
+            "counts": {
+                "python_files": 3, "definitions": 3, "unreferenced": 2, "parse_errors": 0,
+            },
+            "parse_errors": [],
+        }
         app_module._projects.clear()
         static_ui_has_calls = any(
             "Call relations" in asset.read_text(encoding="utf-8", errors="ignore")
@@ -553,6 +607,11 @@ def check_installed_trace(wheel):
             for asset in (package / "server/static/assets").glob("*.js")
         )
         assert static_ui_has_testmap
+        static_ui_has_deadcode = any(
+            "No unreferenced top-level Python definitions" in asset.read_text(encoding="utf-8", errors="ignore")
+            for asset in (package / "server/static/assets").glob("*.js")
+        )
+        assert static_ui_has_deadcode
     print(json.dumps({"traceExit": result.returncode, "impactExit": impact.returncode,
                       "acyclicCheckExit": acyclic.returncode, "cycleCheckExit": cyclic.returncode,
                       "importCheckExit": checked.returncode, "importRulesExit": rules_result.returncode,
@@ -565,6 +624,7 @@ def check_installed_trace(wheel):
                       "callpathExit": callpath_result.returncode,
                       "callpathNoRouteExit": no_route.returncode, "symbolsExit": symbols_result.returncode,
                       "testmapExit": testmap_result.returncode,
+                      "deadcodeExit": deadcode_result.returncode,
                       "relativeCleanExit": relative_clean.returncode, "relativeBrokenExit": relative_broken.returncode,
                       "callsApiExit": calls_result.status_code, "staticUiHasCallRelations": static_ui_has_calls,
                       "hotspotsApiExit": hotspots_api.status_code, "staticUiHasHotspots": static_ui_has_hotspots,
@@ -576,6 +636,8 @@ def check_installed_trace(wheel):
                       "staticUiHasCycles": static_ui_has_cycles,
                       "testmapApiExit": testmap_api.status_code,
                       "staticUiHasTestMap": static_ui_has_testmap,
+                      "deadcodeApiExit": deadcode_api.status_code,
+                      "staticUiHasDeadCode": static_ui_has_deadcode,
                       "dataflowExit": dataflow_result.returncode,
                       "dataflowTextExit": dataflow_text.returncode,
                       "version": repowiki.__version__, "wheelSha256": hashlib.sha256(wheel.read_bytes()).hexdigest(),

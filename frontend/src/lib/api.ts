@@ -379,3 +379,29 @@ export async function getTestMap(projectId: string): Promise<TestMapResponse> {
   const res = await fetch(`${BASE}/project/${projectId}/testmap`, { headers: getHeaders() });
   return res.json();
 }
+
+export interface DeadCodeEntry {
+  path: string;
+  name: string;
+  kind: "function" | "class";
+  line: number;
+  end_line: number;
+}
+
+export interface DeadCodeResponse {
+  root: string;
+  unreferenced: DeadCodeEntry[];
+  counts: {
+    python_files: number;
+    definitions: number;
+    unreferenced: number;
+    parse_errors: number;
+  };
+  parse_errors: { path: string; error: string }[];
+  error?: string;
+}
+
+export async function getDeadCode(projectId: string): Promise<DeadCodeResponse> {
+  const res = await fetch(`${BASE}/project/${projectId}/dead-code`, { headers: getHeaders() });
+  return res.json();
+}
