@@ -324,6 +324,76 @@ def dead_code_report(repo: str, fmt: str, check: bool):
         click.get_current_context().exit(2)
 
 
+@cli.command(name="unused-imports")
+@click.argument("repo", type=click.Path(exists=True, file_okay=False))
+@click.option(
+    "--format",
+    "fmt",
+    type=click.Choice(["text", "json"]),
+    default="text",
+    show_default=True,
+)
+@click.option(
+    "--check",
+    is_flag=True,
+    help="Exit 1 for unused imports, or 2 for incomplete analysis with none found.",
+)
+def unused_imports_report(repo: str, fmt: str, check: bool):
+    """List imported Python names with no static name load in their module."""
+    import json
+
+    from repowiki.core.models import ProjectContext, ScanReport
+    from repowiki.core.scanner import scan_directory
+    from repowiki.core.unusedimports import build_unused_import_report, serialize_unused_imports
+
+    scan_report = ScanReport()
+    files = scan_directory(repo, report=scan_report)
+    report = build_unused_import_report(ProjectContext(name=repo, root=repo, files=files))
+
+    partial = []
+    if scan_report.partial:
+        partial.append(scan_report.summary_line())
+        click.echo(f"Partial coverage: {scan_report.summary_line()}", err=True)
+    for error in report.parse_errors:
+        click.echo(f"Python parse skipped {error['path']}: {error['error']}", err=True)
+    if report.parse_errors:
+        partial.append(f"{len(report.parse_errors)} Python file(s) could not be parsed")
+    if report.skipped_files:
+        partial.append(f"{report.skipped_files} Python file(s) skipped for package init or star imports")
+
+    payload = serialize_unused_imports(report, repo)
+    if partial:
+        payload["partial_coverage"] = "; ".join(partial)
+    if fmt == "json":
+        click.echo(json.dumps(payload, ensure_ascii=False))
+    elif payload["unused"]:
+        click.echo(
+            f"{payload['counts']['unused']} unused import(s) across "
+            f"{payload['counts']['imports']} import binding(s) in "
+            f"{payload['counts']['python_files']} Python file(s):"
+        )
+        for item in payload["unused"]:
+            click.echo(f"  {item['path']}:{item['line']}  {item['source']}  (bound as {item['name']})")
+        click.echo(
+            "Static Python name loads only; package initializers, star-import modules and "
+            "try-block imports are skipped, and shadowing or dynamic lookup is not modelled."
+        )
+    else:
+        click.echo(
+            f"No unused imports in {payload['counts']['imports']} import binding(s) across "
+            f"{payload['counts']['python_files']} Python file(s)."
+        )
+        click.echo(
+            "Static Python name loads only; package initializers, star-import modules and "
+            "try-block imports are skipped, and shadowing or dynamic lookup is not modelled."
+        )
+
+    if check and payload["unused"]:
+        click.get_current_context().exit(1)
+    if check and partial:
+        click.get_current_context().exit(2)
+
+
 @cli.command(name="trace")
 @click.argument("repo", type=click.Path(exists=True, file_okay=False))
 @click.argument("source")

@@ -14,6 +14,7 @@ import DataflowView from "./pages/DataflowView";
 import CyclesView from "./pages/CyclesView";
 import TestMapView from "./pages/TestMapView";
 import DeadCodeView from "./pages/DeadCodeView";
+import UnusedImportsView from "./pages/UnusedImportsView";
 
 export default function App() {
   return (
@@ -34,6 +35,7 @@ export default function App() {
         <Route path="/project/:id/cycles" element={<CyclesView />} />
         <Route path="/project/:id/testmap" element={<TestMapView />} />
         <Route path="/project/:id/dead-code" element={<DeadCodeView />} />
+        <Route path="/project/:id/unused-imports" element={<UnusedImportsView />} />
       </Routes>
     </BrowserRouter>
   );
