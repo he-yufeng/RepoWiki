@@ -528,6 +528,38 @@ def test_testmap_route_returns_sources_gaps_and_counts(monkeypatch, tmp_path):
     assert missing.status_code == 404
 
 
+# --- unused imports ---
+
+def test_unused_imports_route_returns_candidates_and_counts(monkeypatch, tmp_path):
+    repo = tmp_path / "repo"
+    repo.mkdir()
+    (repo / "core.py").write_text(
+        "import os\nfrom pathlib import Path\nprint(os.name)\n", encoding="utf-8"
+    )
+    _seed_project(monkeypatch, repo)
+
+    with _client(monkeypatch, tmp_path) as client:
+        resp = client.get("/api/project/p1/unused-imports")
+        missing = client.get("/api/project/nope/unused-imports")
+
+    assert resp.status_code == 200
+    assert resp.json() == {
+        "root": "demo",
+        "unused": [
+            {
+                "path": "core.py", "name": "Path", "source": "from pathlib import Path",
+                "kind": "from", "line": 2,
+            },
+        ],
+        "counts": {
+            "python_files": 1, "imports": 2, "unused": 1,
+            "skipped_files": 0, "parse_errors": 0,
+        },
+        "parse_errors": [],
+    }
+    assert missing.status_code == 404
+
+
 # --- dead code ---
 
 def test_dead_code_route_returns_unreferenced_definitions_and_counts(monkeypatch, tmp_path):

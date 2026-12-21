@@ -70,6 +70,7 @@ export default function WikiView() {
         onCycles={() => navigate(`/project/${id}/cycles`)}
         onTestMap={() => navigate(`/project/${id}/testmap`)}
         onDeadCode={() => navigate(`/project/${id}/dead-code`)}
+        onUnusedImports={() => navigate(`/project/${id}/unused-imports`)}
       />
 
       {/* main content */}

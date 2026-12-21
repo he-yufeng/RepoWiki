@@ -297,6 +297,18 @@ def get_dead_code(project_id: str):
     return serialize_dead_code(build_dead_code_report(project), project.name)
 
 
+@router.get("/project/{project_id}/unused-imports")
+def get_unused_imports(project_id: str):
+    """unused Python import bindings, the same as `repowiki unused-imports`."""
+    project, err = _project_or_404(project_id)
+    if err:
+        return err
+
+    from repowiki.core.unusedimports import build_unused_import_report, serialize_unused_imports
+
+    return serialize_unused_imports(build_unused_import_report(project), project.name)
+
+
 def _is_shallow_clone(root: str) -> bool:
     try:
         out = subprocess.run(

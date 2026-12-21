@@ -405,3 +405,30 @@ export async function getDeadCode(projectId: string): Promise<DeadCodeResponse> 
   const res = await fetch(`${BASE}/project/${projectId}/dead-code`, { headers: getHeaders() });
   return res.json();
 }
+
+export interface UnusedImportEntry {
+  path: string;
+  name: string;
+  source: string;
+  kind: "import" | "from";
+  line: number;
+}
+
+export interface UnusedImportsResponse {
+  root: string;
+  unused: UnusedImportEntry[];
+  counts: {
+    python_files: number;
+    imports: number;
+    unused: number;
+    skipped_files: number;
+    parse_errors: number;
+  };
+  parse_errors: { path: string; error: string }[];
+  error?: string;
+}
+
+export async function getUnusedImports(projectId: string): Promise<UnusedImportsResponse> {
+  const res = await fetch(`${BASE}/project/${projectId}/unused-imports`, { headers: getHeaders() });
+  return res.json();
+}
