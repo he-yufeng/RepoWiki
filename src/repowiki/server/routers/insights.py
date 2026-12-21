@@ -285,6 +285,18 @@ def get_test_map(project_id: str):
     return serialize_test_map(build_test_map(project), project.name)
 
 
+@router.get("/project/{project_id}/dead-code")
+def get_dead_code(project_id: str):
+    """unreferenced top-level Python definitions, the same as `repowiki dead-code`."""
+    project, err = _project_or_404(project_id)
+    if err:
+        return err
+
+    from repowiki.core.deadcode import build_dead_code_report, serialize_dead_code
+
+    return serialize_dead_code(build_dead_code_report(project), project.name)
+
+
 def _is_shallow_clone(root: str) -> bool:
     try:
         out = subprocess.run(

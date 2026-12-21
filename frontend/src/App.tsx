@@ -13,6 +13,7 @@ import AffectedTestsView from "./pages/AffectedTestsView";
 import DataflowView from "./pages/DataflowView";
 import CyclesView from "./pages/CyclesView";
 import TestMapView from "./pages/TestMapView";
+import DeadCodeView from "./pages/DeadCodeView";
 
 export default function App() {
   return (
@@ -32,6 +33,7 @@ export default function App() {
         <Route path="/project/:id/dataflow" element={<DataflowView />} />
         <Route path="/project/:id/cycles" element={<CyclesView />} />
         <Route path="/project/:id/testmap" element={<TestMapView />} />
+        <Route path="/project/:id/dead-code" element={<DeadCodeView />} />
       </Routes>
     </BrowserRouter>
   );

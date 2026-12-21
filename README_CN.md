@@ -63,6 +63,7 @@ repowiki serve ./my-project   # 可选：启动时直接加载一个项目
 - **页面交叉链接**：页面里反引号包住的符号名或文件路径，如果正好对应另一个 wiki 页面，就会自动变成指向那一页的链接（Markdown 里是相对 .md 链接，HTML 导出里是页内跳转）。围栏代码块原样保留；同一个名字被多个页面定义时，链到第一个页面。
 - **全局符号索引**：索引页汇总分析记录的所有关键符号，先按类别（class、function 等）分组，组内再按模块归类，每个符号都链回所属模块页；没有记录符号的项目不生成该页。
 - **测试地图**：一页列出每个源码文件被哪些测试文件 import、测试从它那里拿了哪些名字，同时点名没有任何测试 import 的源码文件、以及没有碰到任何产品代码的测试文件。`repowiki testmap` 在终端提供同样的文本或 JSON 分析，`--check` 可给 CI 返回明确退出码；Web 的 Test Map 页面通过 `GET /api/project/{id}/testmap` 读取同一份报告，每个文件都能点进查看器，并可在本地按文件、测试或符号筛选。和调用图、数据流图一样是确定性产出：这里的「无测试」只表示「没有测试 import 它」，是「去哪找测试」的路标，不是覆盖率结论。
+- **死代码候选**：`repowiki dead-code` 列出扫描到的 Python 文件中，在自身定义之外没有任何静态引用的顶层函数和类。调用、导入、类型标注、属性访问和 `__all__` 导出都算引用；带装饰器的定义按已使用处理，测试路径里的定义不作为候选。`--format json` 给出路径和精确行区间；`--check` 发现候选退出 1，扫描不完整或有解析失败但没有候选时退出 2。Web 的 Dead Code 页面通过 `GET /api/project/{id}/dead-code` 读取同一份报告，每行都能点进文件查看器对应行区间，并可在本地按文件、名称或类别筛选。动态查找和插件入口不在静态模型内，这份清单是待人工检查的短名单，不是「已经确认无用」的证明。
 - **受影响测试**：`repowiki affected-tests` 按静态导入图把改动文件映射到能到达它的测试文件。可以直接传仓库相对路径，或用 `--diff REFSPEC` 取 git 改动，`--depth` 限制跳数，支持文本和 JSON；加 `--explain` 会为每个受影响测试给出到改动文件的一条最短导入路径。中间 helper 只用于传递，结果只列测试文件；未索引的路径单独列出。Web UI 侧栏和 Diff Review 页面也能打开同样的报告。
 - **静态调用方**：`repowiki callers` 回答哪些函数调用了某个 Python 符号，沿用调用图已有的同文件、`self.` 方法和显式 import 解析规则。加 `--transitive`（可配 `--depth N`）可继续追间接调用方，结果按最短跳数稳定排序，并为每个调用方给出一条最短 witness 路径。裸函数名有歧义时要求补全路径和类名；CLI 查询使用完整图，不受 Mermaid 展示节点的裁剪预算影响。
 - **静态调用链**：`repowiki callpath` 沿同一张调用图从一个函数走到另一个函数，打印一条稳定最短路线。两端都已索引但无路时返回 `null` 而不是报错，把"没有路径"和"符号不存在"分开。它描述扫描器解析出的调用边，不代表运行时分派。
@@ -81,7 +82,7 @@ repowiki serve ./my-project   # 可选：启动时直接加载一个项目
 - **LLM 失败也如实** — 限流、断连会自动退避重试；实在分析不出来的模块，跑完时点名警告哪些模块只拿到了占位文档，不会悄悄交付半空的 wiki。
 - **三种导出格式** — 可直接提交的 Markdown 目录、结构化 JSON，或自包含、随手能分享的 HTML 单文件（含图表）。
 - **静态站点发布**：`repowiki scan . --site` 会在 Markdown 导出目录里生成 docsify 加载页（`index.html` 和 `.nojekyll`），把目录推到 GitHub Pages 上就是一个能直接浏览的文档站。
-- **Web 查看器 + 终端问答**：三栏浏览器界面，或 `repowiki chat .` 在终端里做基于源码的问答。问答支持多轮对话：之前的问答会带进每次请求，Web 界面和 CLI 里都能追问。每个回答的来源都精确到行：CLI 在回答下方打印 `文件:起始行-结束行` 的来源尾行，Web 界面里每条引用都能点进文件查看器、直达对应行区间（`/project/<id>/file/<路径>#L120-L140` 这样的链接刷新、转发都有效）。几个零 LLM 的分析也进了 Web 界面：侧栏的 Repo Map、Diff Review、Hotspots、Affected Tests、Data Flow、Import Cycles 和 Test Map 按钮给出的就是 CLI 打印的同一份排序地图、评审顺序、热点排行、受影响测试、类数据流、循环导入和测试导入报告，每一行都能点进文件查看器。从 URL 扫进来的仓库按浅克隆缓存，diff 只能引用浅历史里的提交；想 diff 任意区间就扫本地完整克隆。内置 TF-IDF 检索（无需 embedding 服务），索引按文件粒度落盘复用：对没动过的仓库第二次启动直接热启动，改几个文件也只重建这几个文件的分块，不再全量重扫。索引之上还有一层模块卡片通道：分析器写出的卡片带着原始代码没有的自然语言词汇，换种说法提问、和代码零词面重叠时也能借卡片摸到正确的文件；卡片只补漏，不会把直接命中的结果挤出列表。
+- **Web 查看器 + 终端问答**：三栏浏览器界面，或 `repowiki chat .` 在终端里做基于源码的问答。问答支持多轮对话：之前的问答会带进每次请求，Web 界面和 CLI 里都能追问。每个回答的来源都精确到行：CLI 在回答下方打印 `文件:起始行-结束行` 的来源尾行，Web 界面里每条引用都能点进文件查看器、直达对应行区间（`/project/<id>/file/<路径>#L120-L140` 这样的链接刷新、转发都有效）。几个零 LLM 的分析也进了 Web 界面：侧栏的 Repo Map、Diff Review、Hotspots、Affected Tests、Data Flow、Import Cycles、Test Map 和 Dead Code 按钮给出的就是 CLI 打印的同一份排序地图、评审顺序、热点排行、受影响测试、类数据流、循环导入、测试导入和死代码候选报告，每一行都能点进文件查看器。从 URL 扫进来的仓库按浅克隆缓存，diff 只能引用浅历史里的提交；想 diff 任意区间就扫本地完整克隆。内置 TF-IDF 检索（无需 embedding 服务），索引按文件粒度落盘复用：对没动过的仓库第二次启动直接热启动，改几个文件也只重建这几个文件的分块，不再全量重扫。索引之上还有一层模块卡片通道：分析器写出的卡片带着原始代码没有的自然语言词汇，换种说法提问、和代码零词面重叠时也能借卡片摸到正确的文件；卡片只补漏，不会把直接命中的结果挤出列表。
 - **CLI 优先** — 不需要 Docker、数据库或浏览器。
 
 ```bash
@@ -99,6 +100,8 @@ repowiki hotspots .                # 一直改、且很多文件 import 的热�
 repowiki hotspots . --format json  # 改动频率 × 爆炸半径，交给 agent
 repowiki hotspots . --since 30d    # 只看最近 30 天内的改动热点
 repowiki dataflow . --format json  # 哪些函数创建、哪些函数接收每个类
+repowiki dead-code . --format json # 没有被静态引用的 Python 顶层定义
+repowiki dead-code . --check       # 给 CI 返回死代码候选退出码
 repowiki scan . --site             # 在 Markdown 导出基础上生成 GitHub Pages 加载页
 ```
 
@@ -234,6 +237,15 @@ repowiki testmap . --check
 
 使用 `--check` 时，存在已知缺口退出 `1`；扫描不完整但没有已知缺口退出 `2`；完整扫描且没有已知缺口退出 `0`。只查看报告时不加 `--check`，存在缺口也正常退出。「没有测试导入」只描述这份静态导入图，不代表测试实际执行率或代码覆盖率。
 
+### 检查没有静态引用的 Python 定义
+
+```bash
+repowiki dead-code . --format json
+repowiki dead-code . --check
+```
+
+`dead-code` 用标准库 AST 解析 Python 文件，报告顶层函数和类中，名字在所有已解析 Python 文件的自身定义之外都没有再出现过的条目。调用、导入（含别名）、类型标注、属性访问和 `__all__` 里列出的名字都算引用。带装饰器的定义按已使用处理，因为装饰器常在导入时注册处理器；双下划线定义跳过，测试路径里的定义不作为候选。JSON 包含 `root`、每项带 `path`、`name`、`kind`、`line`、`end_line` 的 `unreferenced` 数组，以及 `counts` 和 `parse_errors`。文本模式打印同样的条目和限制说明。Web 的 Dead Code 页面通过 `GET /api/project/{id}/dead-code` 读取同一份报告，把每个定义链接到文件查看器的精确行区间，并可按文件、名称或类别筛选。加 `--check` 时，有候选项退出 `1`；扫描不完整或有 Python 文件解析失败但无候选项退出 `2`。动态查找、框架约定和插件入口不在静态模型内，所以这份列表只是待人工检查的短名单，不是代码已死的证明。
+
 ### 找出改动影响的测试
 
 ```bash
@@ -290,6 +302,7 @@ RepoWiki/
 │   │   ├── analyzer.py     # 多步 LLM 分析流水线
 │   │   ├── graph.py        # 依赖图 + PageRank
 │   │   ├── relative_imports.py # Python 相对导入检查
+│   │   ├── deadcode.py     # 静态无引用 Python 顶层定义候选
 │   │   ├── symbols.py      # 离线 Python 符号搜索
 │   │   ├── wiki_builder.py # Wiki 页面组装
 │   │   ├── rag.py          # 面向问答的 TF-IDF 检索

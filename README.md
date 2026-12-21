@@ -63,6 +63,7 @@ RepoWiki respects `.gitignore` and `.repowikiignore` during scans. It also skips
 - **Cross-linked pages**: a backticked symbol or file path that matches another wiki page becomes a link to it, as a relative `.md` link in Markdown and as in-page navigation in the HTML export. Fenced code blocks stay untouched, and a name defined on several pages links to the first one.
 - **Symbol index**: a global index page collects every key symbol the analysis documents, grouped by kind and then by module, with each entry linking back to the module page that owns it. A project with no documented symbols skips the page.
 - **Test map**: a page that lists, for each source file, the test files that import it and the names they pull from it, plus the source files no test imports and the test files that reach no product code at all. `repowiki testmap` exposes the same analysis in text or JSON, with `--check` exit codes for CI; the web Test Map page calls `GET /api/project/{id}/testmap` for the same report, links every file into the viewer, and filters sources, tests and symbols locally. Deterministic, like the call and data-flow views: "untested" here means "nothing imports it from a test", which is where to look, not a coverage claim.
+- **Dead-code candidates**: `repowiki dead-code` lists top-level Python functions and classes with no static reference outside their own definition in the scanned Python files. Calls, imports, annotations, attribute access and `__all__` exports count as uses; decorated definitions count as used and test definitions are not candidates. `--format json` gives paths and exact line ranges; `--check` exits 1 for candidates or 2 for partial coverage or parse errors with none found. The web Dead Code page reads `GET /api/project/{id}/dead-code`, links each row into the file viewer and filters locally. Dynamic lookup and plugin entry points are not followed, so treat the list as a review shortlist, not proof of dead code.
 - **Affected tests**: `repowiki affected-tests` maps changed files to the test files that reach them through the static import graph. Pass repo-relative files or `--diff REFSPEC`, cap traversal with `--depth`, and choose text or JSON. Add `--explain` to include one shortest import path from each test to the changed file. Intermediate helpers are traversed but only test files are listed; paths missing from the index are reported separately. The same report is available in the web UI from the sidebar or Diff Review page.
 - **Static callers**: `repowiki callers` answers which functions call a Python symbol, using the same-file, `self.` method and explicit-import rules of the deterministic call graph. Add `--transitive` (optionally with `--depth N`) to reach indirect callers, sorted by shortest hop count and carrying one shortest witness path each. Ambiguous bare names must be qualified, and CLI queries see the complete graph rather than the Mermaid rendering budget.
 - **Static callees**: `repowiki callees` answers which functions a Python symbol calls, using the same deterministic graph. Direct mode lists only immediate callees; `--transitive` (with optional `--depth N`) lists every reachable callee nearest first with a shortest witness path from the queried symbol to each one. It is the forward counterpart of `callers`, not a claim about runtime dispatch.
@@ -83,7 +84,7 @@ RepoWiki respects `.gitignore` and `.repowikiignore` during scans. It also skips
 - **Failure-honest LLM calls** — rate limits and connection drops get retried with backoff; if a module still can't be analyzed, the run ends with a warning naming every placeholder module instead of quietly shipping a half-empty wiki.
 - **Three output formats** — a Markdown directory to commit, structured JSON, or a self-contained HTML file to share (diagrams included).
 - **Static site publishing**: `repowiki scan . --site` drops a docsify loader (`index.html` + `.nojekyll`) into the Markdown export, so the output directory can go straight onto GitHub Pages.
-- **Web viewer + terminal chat**: a three-column browser UI, or `repowiki chat .` for grounded Q&A in the terminal. Chat is multi-turn: the conversation so far goes into each prompt, so follow-up questions work in both the web UI and the CLI. Every answer carries its sources at line precision: the CLI prints a `file:start-end` footer under each reply, and the web UI links each reference into a file viewer that opens the exact line range (`/project/<id>/file/<path>#L120-L140`-style links survive refresh and sharing). The zero-LLM analyses are in the web UI too: the sidebar's Repo Map, Diff Review, Hotspots, Affected Tests, Data Flow, Import Cycles and Test Map buttons serve the same ranked map, review order, churn ranking, test selection, class data-flow, circular-import and test-import reports the CLI prints, each row linking into the file viewer. A repo scanned from a URL is cached as a shallow clone, so diff refspecs there only reach the shallow history; scan a local full clone to diff arbitrary ranges. The built-in TF-IDF index (no embeddings service) persists across runs and reuses per-file chunks, so a second session on an unchanged repo starts warm and an edit to a few files rebuilds only their chunks instead of the whole index.
+- **Web viewer + terminal chat**: a three-column browser UI, or `repowiki chat .` for grounded Q&A in the terminal. Chat is multi-turn: the conversation so far goes into each prompt, so follow-up questions work in both the web UI and the CLI. Every answer carries its sources at line precision: the CLI prints a `file:start-end` footer under each reply, and the web UI links each reference into a file viewer that opens the exact line range (`/project/<id>/file/<path>#L120-L140`-style links survive refresh and sharing). The zero-LLM analyses are in the web UI too: the sidebar's Repo Map, Diff Review, Hotspots, Affected Tests, Data Flow, Import Cycles, Test Map and Dead Code buttons serve the same ranked map, review order, churn ranking, test selection, class data-flow, circular-import, test-import and dead-code candidate reports the CLI prints, each row linking into the file viewer. A repo scanned from a URL is cached as a shallow clone, so diff refspecs there only reach the shallow history; scan a local full clone to diff arbitrary ranges. The built-in TF-IDF index (no embeddings service) persists across runs and reuses per-file chunks, so a second session on an unchanged repo starts warm and an edit to a few files rebuilds only their chunks instead of the whole index.
 - **CLI-first** — no Docker, no database server, no browser required.
 
 ```bash
@@ -101,6 +102,8 @@ repowiki hotspots .                # files that keep changing and many files imp
 repowiki hotspots . --format json  # churn x blast radius for agents
 repowiki hotspots . --since 30d    # rank churn inside the last 30 days
 repowiki dataflow . --format json  # which functions create and receive each class
+repowiki dead-code . --format json # unreferenced top-level Python definitions
+repowiki dead-code . --check       # CI exit code for dead-code candidates
 repowiki scan . --site             # markdown export plus a GitHub Pages-ready loader
 ```
 
@@ -244,6 +247,15 @@ repowiki testmap . --check
 
 With `--check`, known gaps exit `1`; partial coverage with no known gaps exits `2`; a complete scan with no known gaps exits `0`. Viewing the report without `--check` succeeds even when gaps exist. “No test imports” describes only this static import map, not test execution or code coverage.
 
+### Review unreferenced Python definitions
+
+```bash
+repowiki dead-code . --format json
+repowiki dead-code . --check
+```
+
+`dead-code` parses Python files with the standard AST and reports top-level functions and classes whose name never appears outside their own definition in any parsed Python file. Calls, imports (including aliases), annotations, attribute access and names listed in `__all__` count as references. Decorated definitions count as used because decorators often register handlers at runtime, dunder definitions are skipped, and definitions under test paths are not candidates. JSON includes `root`, `unreferenced` entries with `path`, `name`, `kind`, `line` and `end_line`, plus `counts` and `parse_errors`. Text mode prints the same entries and caveat. In the web UI, the Dead Code page calls `GET /api/project/{id}/dead-code`, links each definition to its exact line range and filters by file, name or kind. With `--check`, any candidate exits `1`; partial coverage or an unparsed Python file with no candidates exits `2`. Dynamic lookups, framework conventions and plugin entry points are outside the static model, so the list is a shortlist to inspect, not proof that code is dead.
+
 ### Find tests affected by a change
 
 ```bash
@@ -300,6 +312,7 @@ RepoWiki/
 │   │   ├── analyzer.py     # Multi-step LLM analysis pipeline
 │   │   ├── graph.py        # Dependency graph + PageRank
 │   │   ├── relative_imports.py # Relative Python import checks
+│   │   ├── deadcode.py     # Static unreferenced Python definition candidates
 │   │   ├── symbols.py      # Offline Python symbol search
 │   │   ├── wiki_builder.py # Wiki page assembly
 │   │   ├── rag.py          # TF-IDF retrieval for Q&A

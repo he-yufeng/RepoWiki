@@ -526,3 +526,37 @@ def test_testmap_route_returns_sources_gaps_and_counts(monkeypatch, tmp_path):
         },
     }
     assert missing.status_code == 404
+
+
+# --- dead code ---
+
+def test_dead_code_route_returns_unreferenced_definitions_and_counts(monkeypatch, tmp_path):
+    repo = tmp_path / "repo"
+    repo.mkdir()
+    (repo / "core.py").write_text(
+        "def used():\n    return 1\n\n"
+        "def orphan():\n    return 2\n\n"
+        "used()\n",
+        encoding="utf-8",
+    )
+    _seed_project(monkeypatch, repo)
+
+    with _client(monkeypatch, tmp_path) as client:
+        resp = client.get("/api/project/p1/dead-code")
+        missing = client.get("/api/project/nope/dead-code")
+
+    assert resp.status_code == 200
+    assert resp.json() == {
+        "root": "demo",
+        "unreferenced": [
+            {"path": "core.py", "name": "orphan", "kind": "function", "line": 4, "end_line": 5},
+        ],
+        "counts": {
+            "python_files": 1,
+            "definitions": 2,
+            "unreferenced": 1,
+            "parse_errors": 0,
+        },
+        "parse_errors": [],
+    }
+    assert missing.status_code == 404
