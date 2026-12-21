@@ -324,6 +324,64 @@ def dead_code_report(repo: str, fmt: str, check: bool):
         click.get_current_context().exit(2)
 
 
+@cli.command(name="dead-modules")
+@click.argument("repo", type=click.Path(exists=True, file_okay=False))
+@click.option(
+    "--format",
+    "fmt",
+    type=click.Choice(["text", "json"]),
+    default="text",
+    show_default=True,
+)
+@click.option(
+    "--check",
+    is_flag=True,
+    help="Exit 1 for unimported modules, or 2 for incomplete coverage with none found.",
+)
+def dead_modules_report(repo: str, fmt: str, check: bool):
+    """List scanned Python modules that no other scanned file imports."""
+    import json
+
+    from repowiki.core.deadmodules import build_dead_module_report, serialize_dead_modules
+    from repowiki.core.models import ProjectContext, ScanReport
+    from repowiki.core.scanner import scan_directory
+
+    scan_report = ScanReport()
+    files = scan_directory(repo, report=scan_report)
+    report = build_dead_module_report(ProjectContext(name=repo, root=repo, files=files))
+    payload = serialize_dead_modules(report, repo)
+    if scan_report.partial:
+        payload["partial_coverage"] = scan_report.summary_line()
+        click.echo(f"Partial coverage: {scan_report.summary_line()}", err=True)
+
+    if fmt == "json":
+        click.echo(json.dumps(payload, ensure_ascii=False))
+    elif payload["candidates"]:
+        click.echo(
+            f"{payload['counts']['candidates']} unimported module(s) across "
+            f"{payload['counts']['python_files']} Python file(s):"
+        )
+        for path in payload["candidates"]:
+            click.echo(f"  {path}")
+        click.echo(
+            "Static import edges only; initializers, tests and entry points are skipped, "
+            "and dynamic loading or plugin registration is not followed."
+        )
+    else:
+        click.echo(
+            f"No unimported modules across {payload['counts']['python_files']} Python file(s)."
+        )
+        click.echo(
+            "Static import edges only; initializers, tests and entry points are skipped, "
+            "and dynamic loading or plugin registration is not followed."
+        )
+
+    if check and payload["candidates"]:
+        click.get_current_context().exit(1)
+    if check and scan_report.partial:
+        click.get_current_context().exit(2)
+
+
 @cli.command(name="unused-imports")
 @click.argument("repo", type=click.Path(exists=True, file_okay=False))
 @click.option(

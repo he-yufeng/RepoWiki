@@ -297,6 +297,18 @@ def get_dead_code(project_id: str):
     return serialize_dead_code(build_dead_code_report(project), project.name)
 
 
+@router.get("/project/{project_id}/dead-modules")
+def get_dead_modules(project_id: str):
+    """Python modules with no inbound import edge, the same as `repowiki dead-modules`."""
+    project, err = _project_or_404(project_id)
+    if err:
+        return err
+
+    from repowiki.core.deadmodules import build_dead_module_report, serialize_dead_modules
+
+    return serialize_dead_modules(build_dead_module_report(project), project.name)
+
+
 @router.get("/project/{project_id}/unused-imports")
 def get_unused_imports(project_id: str):
     """unused Python import bindings, the same as `repowiki unused-imports`."""
