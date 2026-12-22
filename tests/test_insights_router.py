@@ -560,6 +560,38 @@ def test_unused_imports_route_returns_candidates_and_counts(monkeypatch, tmp_pat
     assert missing.status_code == 404
 
 
+# --- exports ---
+
+def test_exports_route_returns_violations_and_counts(monkeypatch, tmp_path):
+    repo = tmp_path / "repo"
+    repo.mkdir()
+    (repo / "core.py").write_text(
+        "value = 1\n__all__ = [\"value\", \"gone\"]\n", encoding="utf-8"
+    )
+    _seed_project(monkeypatch, repo)
+
+    with _client(monkeypatch, tmp_path) as client:
+        resp = client.get("/api/project/p1/exports")
+        missing = client.get("/api/project/nope/exports")
+
+    assert resp.status_code == 200
+    assert resp.json() == {
+        "root": "demo",
+        "violations": [{"path": "core.py", "name": "gone", "line": 2}],
+        "counts": {
+            "python_files": 1, "modules_checked": 1, "violations": 1,
+            "dynamic_all_skipped": 0, "parse_errors": 0,
+        },
+        "parse_errors": [],
+        "notes": (
+            "Static __all__ checks only; literal lists are inspected, dynamic __all__ "
+            "expressions are skipped, and names bound at module scope including imports "
+            "count as defined. Runtime star imports and dynamic getattr are not followed."
+        ),
+    }
+    assert missing.status_code == 404
+
+
 # --- dead code ---
 
 def test_dead_code_route_returns_unreferenced_definitions_and_counts(monkeypatch, tmp_path):
