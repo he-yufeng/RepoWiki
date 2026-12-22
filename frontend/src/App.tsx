@@ -17,6 +17,7 @@ import DeadCodeView from "./pages/DeadCodeView";
 import UnusedImportsView from "./pages/UnusedImportsView";
 import DeadModulesView from "./pages/DeadModulesView";
 import ExportsView from "./pages/ExportsView";
+import RelativeImportsView from "./pages/RelativeImportsView";
 
 export default function App() {
   return (
@@ -40,6 +41,7 @@ export default function App() {
         <Route path="/project/:id/unused-imports" element={<UnusedImportsView />} />
         <Route path="/project/:id/dead-modules" element={<DeadModulesView />} />
         <Route path="/project/:id/exports" element={<ExportsView />} />
+        <Route path="/project/:id/relative-imports" element={<RelativeImportsView />} />
       </Routes>
     </BrowserRouter>
   );

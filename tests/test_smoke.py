@@ -479,6 +479,15 @@ def check_installed_trace(wheel):
             ),
         }
 
+        relative_repo = Path(work) / "relative-fixture"
+        (relative_repo / "pkg").mkdir(parents=True)
+        (relative_repo / "pkg" / "__init__.py").write_text("", encoding="utf-8")
+        (relative_repo / "pkg" / "present.py").write_text("value = 1\n", encoding="utf-8")
+        (relative_repo / "pkg" / "entry.py").write_text(
+            "from .present import value\nfrom .missing import value\n", encoding="utf-8"
+        )
+        (relative_repo / "pkg" / "broken.py").write_text("def broken(:\n", encoding="utf-8")
+
         from fastapi.testclient import TestClient
 
         from repowiki.core.cache import Cache
@@ -532,6 +541,11 @@ def check_installed_trace(wheel):
             root=str(exports_repo),
             files=scan_directory(str(exports_repo)),
         )
+        relative_context = ProjectContext(
+            name="wheel-relative",
+            root=str(relative_repo),
+            files=scan_directory(str(relative_repo)),
+        )
         app_module._projects["wheel-fixture"] = {
             "info": ProjectInfo(id="wheel-fixture", name="wheel-fixture", status="done"),
             "wiki": None,
@@ -574,6 +588,12 @@ def check_installed_trace(wheel):
             "project": exports_context,
             "progress": [],
         }
+        app_module._projects["wheel-relative"] = {
+            "info": ProjectInfo(id="wheel-relative", name="wheel-relative", status="done"),
+            "wiki": None,
+            "project": relative_context,
+            "progress": [],
+        }
         with TestClient(app_module.create_app(static_dir=package / "server/static")) as client:
             calls_result = client.get(
                 "/api/project/wheel-fixture/calls", params={"symbol": f"{middle}:evaluate"}
@@ -589,6 +609,7 @@ def check_installed_trace(wheel):
             deadcode_api = client.get("/api/project/wheel-deadcode/dead-code")
             unusedimports_api = client.get("/api/project/wheel-unusedimports/unused-imports")
             exports_api = client.get("/api/project/wheel-exports/exports")
+            relative_api = client.get("/api/project/wheel-relative/relative-imports")
         assert calls_result.status_code == 200
         assert calls_result.json() == {
             "symbol": f"{middle}:evaluate",
@@ -677,6 +698,17 @@ def check_installed_trace(wheel):
                 "count as defined. Runtime star imports and dynamic getattr are not followed."
             ),
         }
+        assert relative_api.status_code == 200
+        assert relative_api.json() == {
+            "root": "wheel-relative",
+            "checked": 2,
+            "unresolved": [{
+                "path": "pkg/entry.py", "line": 2, "module": ".missing",
+                "target": "pkg/missing", "reason": "not_found",
+            }],
+            "errors": [{"path": "pkg/broken.py", "line": 1, "error": "invalid Python syntax"}],
+            "partial_coverage": "1 Python file(s) could not be parsed",
+        }
         app_module._projects.clear()
         static_ui_has_calls = any(
             "Call relations" in asset.read_text(encoding="utf-8", errors="ignore")
@@ -728,6 +760,11 @@ def check_installed_trace(wheel):
             for asset in (package / "server/static/assets").glob("*.js")
         )
         assert static_ui_has_exports
+        static_ui_has_relativeimports = any(
+            "No unresolved relative imports found in this scan." in asset.read_text(encoding="utf-8", errors="ignore")
+            for asset in (package / "server/static/assets").glob("*.js")
+        )
+        assert static_ui_has_relativeimports
     print(json.dumps({"traceExit": result.returncode, "impactExit": impact.returncode,
                       "acyclicCheckExit": acyclic.returncode, "cycleCheckExit": cyclic.returncode,
                       "importCheckExit": checked.returncode, "importRulesExit": rules_result.returncode,
@@ -759,6 +796,8 @@ def check_installed_trace(wheel):
                       "staticUiHasUnusedImports": static_ui_has_unusedimports,
                       "staticUiHasDeadModules": static_ui_has_deadmodules,
                       "staticUiHasExports": static_ui_has_exports,
+                      "relativeimportsApiExit": relative_api.status_code,
+                      "staticUiHasRelativeImports": static_ui_has_relativeimports,
                       "dataflowExit": dataflow_result.returncode,
                       "dataflowTextExit": dataflow_text.returncode,
                       "version": repowiki.__version__, "wheelSha256": hashlib.sha256(wheel.read_bytes()).hexdigest(),

@@ -158,32 +158,29 @@ def relative_imports(repo: str, fmt: str, check: bool):
     """Find relative Python imports whose local module target is missing."""
     import json
 
-    from repowiki.core.models import ScanReport
-    from repowiki.core.relative_imports import find_unresolved_relative_imports
+    from repowiki.core.models import ProjectContext, ScanReport
+    from repowiki.core.relative_imports import (
+        build_relative_import_report,
+        serialize_relative_imports,
+    )
     from repowiki.core.scanner import scan_directory
 
-    report = ScanReport()
-    files = scan_directory(repo, report=report)
-    checked, unresolved, errors = find_unresolved_relative_imports(repo, files)
-    if report.partial:
-        click.echo(f"Partial coverage: {report.summary_line()}", err=True)
-    for error in errors:
+    scan_report = ScanReport()
+    files = scan_directory(repo, report=scan_report)
+    report = build_relative_import_report(
+        ProjectContext(name=repo, root=repo, files=files, coverage=scan_report)
+    )
+    if scan_report.partial:
+        click.echo(f"Partial coverage: {scan_report.summary_line()}", err=True)
+    for error in report.errors:
         click.echo(
             f"Relative import parse skipped {error['path']}:{error['line']}: {error['error']}",
             err=True,
         )
 
-    partial = []
-    if report.partial:
-        partial.append(report.summary_line())
-    if errors:
-        partial.append(f"{len(errors)} Python file(s) could not be parsed")
+    payload = serialize_relative_imports(report, repo)
+    checked, unresolved = report.checked, report.unresolved
     if fmt == "json":
-        payload = {"root": repo, "checked": checked, "unresolved": unresolved}
-        if errors:
-            payload["errors"] = errors
-        if partial:
-            payload["partial_coverage"] = "; ".join(partial)
         click.echo(json.dumps(payload, ensure_ascii=False))
     elif unresolved:
         click.echo(f"{len(unresolved)} unresolved relative import target(s) in {checked} checked:")
@@ -194,7 +191,7 @@ def relative_imports(repo: str, fmt: str, check: bool):
 
     if check and unresolved:
         click.get_current_context().exit(1)
-    if check and partial:
+    if check and report.partial:
         click.get_current_context().exit(2)
 
 

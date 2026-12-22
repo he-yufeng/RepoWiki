@@ -73,7 +73,7 @@ repowiki serve ./my-project   # 可选：启动时直接加载一个项目
 - **类数据流**：`repowiki dataflow` 列出每个项目类的 `producers`（构造函数调用或返回类型标注所在函数）和 `consumers`（接收该类参数标注的函数），与 wiki 架构页的数据流图使用同一份确定性 Python AST 视图。JSON 按类节点 id 排序，每个类给出已排序的 `producers` 和 `consumers` 列表；全程零 LLM 调用，CLI 和 Web 视图都不受 Mermaid 展示预算截断。侧栏的 Data Flow 页面展示同一份报告，节点可点进文件查看器，并能在本地按类名、生产者或消费者筛选。
 - **循环导入视图**：`repowiki cycles` 报告每个强连通文件分组，并为每组给出一条真实闭合导入路径。侧栏的 Import Cycles 页面通过 `GET /api/project/{id}/cycles` 读取同一份报告，组内文件和 witness 路径都能点进文件查看器，并可在本地按路径筛选。它只读取已解析的静态导入图，不枚举所有可能的环，也不代表运行时导入。
 - **离线符号搜索**：`repowiki symbols` 按不区分大小写的名称子串查找 Python 类、函数和类方法，给出签名和精确源码行区间。可以按类型过滤、限制条数，JSON 同时给出命中总数和是否截断，全程不调用模型。
-- **相对导入检查**：`repowiki relative-imports` 找出本地模块目标不存在的显式 Python 相对导入，给出源码行和 CI 退出码。空模块和命名空间包都能识别，不执行被检查的仓库。
+- **相对导入检查**：`repowiki relative-imports` 找出本地模块目标不存在的显式 Python 相对导入，给出源码行和 CI 退出码。空模块和命名空间包都能识别，不执行被检查的仓库。Web 的 Relative Imports 页面通过 `GET /api/project/{id}/relative-imports` 读取同一份报告，每行链接到源码行，并可在本地按文件、导入模块、目标、原因或行号筛选。
 - **知识卡片**：卡片页把每个模块压成一张卡片：一句话用途、文件数、暴露的符号与关键概念、模块内链接、最先该打开的入口文件；仓库有可用 git 历史时，还会标出提交次数最多的改动热点文件。在长文档之前先翻一遍卡片，是挑入口最快的方式。
 - **增量重跑**：输出目录里的 `.repowiki-state.json` 记录每个页面由哪些输入生成，再次扫描只重新生成源码有变化的页面，并清理被删模块对应的页面；JSON 和 HTML 导出在内容没有变化时直接不写盘。加 `--full` 可强制全量重建。没变的页面连 LLM 调用都省掉：分析结果存在按内容寻址的 SQLite 缓存里（`~/.repowiki/cache.db`），小改之后重扫对没动的模块零 API 调用。想提交后自动刷新，在 `.git/hooks/post-commit` 里触发一次 `repowiki scan . --site -o docs/wiki &`，或在 CI 里 push 后跑一次——缓存保证了它足够便宜，不需要常驻监听进程。
 - **diff 的评审顺序** — `repowiki diff . main...HEAD` 把一个变更涉及的文件按真实重要性排序（仓库全局 PageRank，外加每个文件的爆炸半径：有多少文件 import 它），评审从真正要紧的地方开始读。被删文件排在最后但不会消失；`--format json` 把同一份评审顺序交给 agent。
@@ -225,7 +225,7 @@ repowiki relative-imports . --check --format json
 
 `relative-imports` 用标准 AST 解析 Python，覆盖函数内部和多行 import。对 `from .foo import bar`，检查的是 `foo` 模块目标；对 `from . import foo`，检查的是明确的 `foo` 子模块。已有的 Python 源码、类型存根、字节码、原生扩展文件、包初始化文件和可作为命名空间包的目录都算有效目标，空文件也算。目标路径只检查是否存在，不执行仓库代码。
 
-JSON 包含 `root`、实际检查目标数 `checked` 和 `unresolved` 数组，每项给出 `path`、`line`、`module`、`target`、`reason`。超出仓库范围的目标标为 `outside_repository`。无法解析的 Python 进入 `errors` 并写到 stderr。这个命令不检查导入的符号名、动态重导出、绝对导入或第三方包。使用 `--check` 时，发现已知断链退出 `1`；没有已知断链但扫描或解析不完整退出 `2`；完整分析未发现断链退出 `0`。只查看报告时不加 `--check`，有发现也正常退出。
+JSON 包含 `root`、实际检查目标数 `checked` 和 `unresolved` 数组，每项给出 `path`、`line`、`module`、`target`、`reason`。超出仓库范围的目标标为 `outside_repository`。无法解析的 Python 进入 `errors` 并写到 stderr。这个命令不检查导入的符号名、动态重导出、绝对导入或第三方包。使用 `--check` 时，发现已知断链退出 `1`；没有已知断链但扫描或解析不完整退出 `2`；完整分析未发现断链退出 `0`。只查看报告时不加 `--check`，有发现也正常退出。同一份报告也通过 `GET /api/project/{id}/relative-imports` 提供；Web 的 Relative Imports 页面把每条断链链接到源码行，显示解析失败与覆盖不全说明，并支持在本地筛选。
 
 ### 导出完整导入图
 

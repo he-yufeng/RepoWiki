@@ -1,8 +1,16 @@
 import json
 
+import pytest
 from click.testing import CliRunner
 
 from repowiki.cli import cli
+from repowiki.core.cache import Cache
+from repowiki.core.models import ProjectContext
+from repowiki.core.relative_imports import (
+    build_relative_import_report,
+    serialize_relative_imports,
+)
+from repowiki.core.scanner import scan_directory
 
 
 def _repo(root, files):
@@ -165,3 +173,67 @@ def test_relative_imports_view_mode_is_successful_and_clean_repo_passes_check(tm
     assert clean.exit_code == 0 and json.loads(clean.stdout) == {
         "root": str(repo), "checked": 1, "unresolved": [],
     }
+
+
+def test_relative_imports_report_and_serializer_track_incomplete_coverage(tmp_path):
+    repo = _repo(tmp_path, {
+        "pkg/entry.py": "from .missing import value\n",
+        "pkg/broken.py": "def broken(:\n",
+    })
+    report = build_relative_import_report(
+        ProjectContext(name="demo", root=str(repo), files=scan_directory(str(repo)))
+    )
+
+    assert report.checked == 1
+    assert report.unresolved == [{
+        "path": "pkg/entry.py", "line": 1, "module": ".missing",
+        "target": "pkg/missing", "reason": "not_found",
+    }]
+    assert report.errors == [{
+        "path": "pkg/broken.py", "line": 1, "error": "invalid Python syntax",
+    }]
+    assert report.partial_coverage == "1 Python file(s) could not be parsed"
+    assert serialize_relative_imports(report, "demo") == {
+        "root": "demo",
+        "checked": 1,
+        "unresolved": report.unresolved,
+        "errors": report.errors,
+        "partial_coverage": "1 Python file(s) could not be parsed",
+    }
+
+
+def test_relative_imports_route_returns_report_and_404(monkeypatch, tmp_path):
+    pytest.importorskip("fastapi")
+    pytest.importorskip("httpx")
+    from fastapi.testclient import TestClient
+
+    from repowiki.server import app as app_module
+    from repowiki.server.models import ProjectInfo
+
+    repo = _repo(tmp_path / "repo", {
+        "pkg/entry.py": "from .missing import value\n",
+        "pkg/present.py": "value = 1\n",
+    })
+    project = ProjectContext(name="demo", root=str(repo), files=scan_directory(str(repo)))
+    monkeypatch.setitem(app_module._projects, "p1", {
+        "info": ProjectInfo(id="p1", name="demo", status="done"),
+        "wiki": None,
+        "project": project,
+        "progress": [],
+    })
+    monkeypatch.setattr(app_module, "Cache", lambda: Cache(tmp_path / "cache.db"))
+
+    with TestClient(app_module.create_app(static_dir=tmp_path / "missing")) as client:
+        resp = client.get("/api/project/p1/relative-imports")
+        missing = client.get("/api/project/nope/relative-imports")
+
+    assert resp.status_code == 200
+    assert resp.json() == {
+        "root": "demo",
+        "checked": 1,
+        "unresolved": [{
+            "path": "pkg/entry.py", "line": 1, "module": ".missing",
+            "target": "pkg/missing", "reason": "not_found",
+        }],
+    }
+    assert missing.status_code == 404

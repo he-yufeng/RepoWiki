@@ -4,10 +4,11 @@ from __future__ import annotations
 
 import ast
 import os
+from dataclasses import dataclass, field
 from importlib.machinery import BYTECODE_SUFFIXES, EXTENSION_SUFFIXES, SOURCE_SUFFIXES
 from pathlib import Path, PurePosixPath
 
-from repowiki.core.models import FileInfo
+from repowiki.core.models import FileInfo, ProjectContext
 
 _MODULE_SUFFIXES = (
     *SOURCE_SUFFIXES, ".pyi", *BYTECODE_SUFFIXES, *EXTENSION_SUFFIXES,
@@ -92,3 +93,38 @@ def find_unresolved_relative_imports(
     unresolved.sort(key=lambda item: (item["path"], item["line"], item["module"]))
     errors.sort(key=lambda item: (item["path"], item["line"]))
     return checked, unresolved, errors
+
+
+@dataclass
+class RelativeImportReport:
+    """Checked targets, unresolved targets and incomplete-analysis reasons."""
+
+    checked: int = 0
+    unresolved: list[dict] = field(default_factory=list)
+    errors: list[dict] = field(default_factory=list)
+    partial: list[str] = field(default_factory=list)
+
+    @property
+    def partial_coverage(self) -> str:
+        return "; ".join(self.partial)
+
+
+def build_relative_import_report(project: ProjectContext) -> RelativeImportReport:
+    """Run the relative import check over an already scanned project."""
+    checked, unresolved, errors = find_unresolved_relative_imports(project.root, project.files)
+    partial = []
+    if project.coverage is not None and project.coverage.partial:
+        partial.append(project.coverage.summary_line())
+    if errors:
+        partial.append(f"{len(errors)} Python file(s) could not be parsed")
+    return RelativeImportReport(checked=checked, unresolved=unresolved, errors=errors, partial=partial)
+
+
+def serialize_relative_imports(report: RelativeImportReport, root: str) -> dict:
+    """JSON-ready report shared by the CLI and the web API."""
+    payload = {"root": root, "checked": report.checked, "unresolved": report.unresolved}
+    if report.errors:
+        payload["errors"] = report.errors
+    if report.partial:
+        payload["partial_coverage"] = report.partial_coverage
+    return payload
