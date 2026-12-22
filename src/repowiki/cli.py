@@ -452,6 +452,69 @@ def unused_imports_report(repo: str, fmt: str, check: bool):
         click.get_current_context().exit(2)
 
 
+@cli.command(name="check-exports")
+@click.argument("repo", type=click.Path(exists=True, file_okay=False))
+@click.option(
+    "--format",
+    "fmt",
+    type=click.Choice(["text", "json"]),
+    default="text",
+    show_default=True,
+)
+@click.option(
+    "--check",
+    is_flag=True,
+    help="Exit 1 for undefined exports, or 2 for incomplete analysis with none found.",
+)
+def check_exports_report(repo: str, fmt: str, check: bool):
+    """Report names listed in literal Python __all__ lists but not defined in the module."""
+    import json
+
+    from repowiki.core.exports import build_check_exports_report, serialize_exports
+    from repowiki.core.models import ProjectContext, ScanReport
+    from repowiki.core.scanner import scan_directory
+
+    scan_report = ScanReport()
+    files = scan_directory(repo, report=scan_report)
+    report = build_check_exports_report(ProjectContext(name=repo, root=repo, files=files))
+
+    partial = []
+    if scan_report.partial:
+        partial.append(scan_report.summary_line())
+        click.echo(f"Partial coverage: {scan_report.summary_line()}", err=True)
+    for error in report.parse_errors:
+        click.echo(f"Python parse skipped {error['path']}: {error['error']}", err=True)
+    if report.parse_errors:
+        partial.append(f"{len(report.parse_errors)} Python file(s) could not be parsed")
+    if report.skipped_files:
+        partial.append(f"{report.skipped_files} Python file(s) skipped")
+
+    payload = serialize_exports(report, repo)
+    if partial:
+        payload["partial_coverage"] = "; ".join(partial)
+    if fmt == "json":
+        click.echo(json.dumps(payload, ensure_ascii=False))
+    elif payload["violations"]:
+        click.echo(
+            f"{payload['counts']['violations']} undefined exported name(s) in "
+            f"{payload['counts']['modules_checked']} module __all__ list(s):"
+        )
+        for item in payload["violations"]:
+            click.echo(f"  {item['path']}:{item['line']}: {item['name']}")
+        click.echo(payload["notes"])
+    else:
+        click.echo(
+            f"No undefined exported names in {payload['counts']['modules_checked']} "
+            f"module __all__ list(s) across {payload['counts']['python_files']} Python file(s)."
+        )
+        click.echo(payload["notes"])
+
+    if check and payload["violations"]:
+        click.get_current_context().exit(1)
+    if check and partial:
+        click.get_current_context().exit(2)
+
+
 @cli.command(name="trace")
 @click.argument("repo", type=click.Path(exists=True, file_okay=False))
 @click.argument("source")

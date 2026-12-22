@@ -66,6 +66,7 @@ repowiki serve ./my-project   # 可选：启动时直接加载一个项目
 - **死代码候选**：`repowiki dead-code` 列出扫描到的 Python 文件中，在自身定义之外没有任何静态引用的顶层函数和类。调用、导入、类型标注、属性访问和 `__all__` 导出都算引用；带装饰器的定义按已使用处理，测试路径里的定义不作为候选。`--format json` 给出路径和精确行区间；`--check` 发现候选退出 1，扫描不完整或有解析失败但没有候选时退出 2。Web 的 Dead Code 页面通过 `GET /api/project/{id}/dead-code` 读取同一份报告，每行都能点进文件查看器对应行区间，并可在本地按文件、名称或类别筛选。动态查找和插件入口不在静态模型内，这份清单是待人工检查的短名单，不是「已经确认无用」的证明。
 - **无人导入模块候选**：`repowiki dead-modules` 列出扫描到的普通 Python 模块中，没有任何其他已扫描文件通过静态导入边引用它们的条目。包的 `__init__.py`、测试代码和扫描器已知的入口文件都会跳过；只在测试里被导入也算已使用。`--format json` 给出排序后的路径和各类跳过计数；`--check` 发现候选退出 1，扫描不完整但没有候选时退出 2；`GET /api/project/{id}/dead-modules` 返回同一份报告。动态加载、打包入口和插件注册不在静态模型内，这份清单是待人工检查的短名单，不是文件可删的证明。
 - **未使用导入候选**：`repowiki unused-imports` 找出普通 Python 模块里导入后在同一文件中从未作为名字被读取的绑定。别名和带点导入按实际本地名统计；字符串字面量保守地算作使用，因为前向标注可能只在字符串里引用导入名。包的 `__init__.py`、含 `from ... import *` 的模块、`__future__` 导入和 `try` 块内的导入都会跳过并计入 `skipped_files`，避免重导出和可选依赖刷屏。`--format json` 给出每项候选的路径、绑定名、原语句、类型和行号；`--check` 发现候选项退出 1，扫描不完整或跳过/解析失败但没有候选时退出 2。Web 的 Unused Imports 页面通过 `GET /api/project/{id}/unused-imports` 读取同一份报告，每行链接到源码行，并可在本地按文件、绑定、语句或类型筛选。导入遮蔽和动态导入不在静态模型内，删导入前请逐条检查。
+- **导出检查**：`repowiki check-exports` 解析 Python 模块里的字面量 `__all__`（列表、元组、集合或字符串拼接），报告列出了却没有对应模块级绑定的名字。函数、类、赋值、类型标注赋值、模块级 `if`/`try` 块里的赋值以及导入（含重导出）都算已定义；动态 `__all__` 表达式会跳过并计数。`--format json` 给出每项违规的路径、名字和行号；`--check` 发现违规退出 1，扫描不完整但没有违规时退出 2，`GET /api/project/{id}/exports` 返回同一份报告。运行期 star import 和动态 `getattr` 不在静态模型内。
 - **受影响测试**：`repowiki affected-tests` 按静态导入图把改动文件映射到能到达它的测试文件。可以直接传仓库相对路径，或用 `--diff REFSPEC` 取 git 改动，`--depth` 限制跳数，支持文本和 JSON；加 `--explain` 会为每个受影响测试给出到改动文件的一条最短导入路径。中间 helper 只用于传递，结果只列测试文件；未索引的路径单独列出。Web UI 侧栏和 Diff Review 页面也能打开同样的报告。
 - **静态调用方**：`repowiki callers` 回答哪些函数调用了某个 Python 符号，沿用调用图已有的同文件、`self.` 方法和显式 import 解析规则。加 `--transitive`（可配 `--depth N`）可继续追间接调用方，结果按最短跳数稳定排序，并为每个调用方给出一条最短 witness 路径。裸函数名有歧义时要求补全路径和类名；CLI 查询使用完整图，不受 Mermaid 展示节点的裁剪预算影响。
 - **静态调用链**：`repowiki callpath` 沿同一张调用图从一个函数走到另一个函数，打印一条稳定最短路线。两端都已索引但无路时返回 `null` 而不是报错，把"没有路径"和"符号不存在"分开。它描述扫描器解析出的调用边，不代表运行时分派。
@@ -108,6 +109,8 @@ repowiki dead-modules . --format json # 没有任何导入边指向的 Python �
 repowiki dead-modules . --check       # 给 CI 返回无人导入模块退出码
 repowiki unused-imports . --format json # 导入后没有静态名字读取的绑定
 repowiki unused-imports . --check       # 给 CI 返回未使用导入退出码
+repowiki check-exports . --format json # 字面量 __all__ 里模块未定义的名字
+repowiki check-exports . --check       # 给 CI 返回未定义导出退出码
 repowiki scan . --site             # 在 Markdown 导出基础上生成 GitHub Pages 加载页
 ```
 
@@ -269,6 +272,15 @@ repowiki unused-imports . --check
 ```
 
 `unused-imports` 用标准库 AST 解析 Python 模块，报告那些本地绑定在同一文件中从未被读取过的显式导入。`import x.y` 绑定 `x`，带 `as` 的导入绑定别名；字符串字面量里的词按保守规则算作使用，因为前向标注可能只在字符串里写出导入名。包的 `__init__.py`、含 `from ... import *` 的模块、`__future__` 导入以及 `try` 块里的导入会被跳过并计入 `skipped_files`，这些写法通常用于重导出或可选依赖。JSON 为每项候选给出 `path`、`name`、`source`、`kind`、`line`，另带 `counts` 和 `parse_errors`。Web 的 Unused Imports 页面调用 `GET /api/project/{id}/unused-imports`，把每条导入链接到源码行，并可按文件、绑定名、语句或类型筛选。`--check` 模式下有候选人选退出 `1`；扫描不完整或有跳过/解析失败但没有候选时退出 `2`。导入遮蔽和动态导入不在静态模型内，删除前请检查短名单。
+
+### 检查 Python 的 `__all__` 导出
+
+```bash
+repowiki check-exports . --format json
+repowiki check-exports . --check
+```
+
+`check-exports` 用标准库 AST 解析 Python 模块，检查写成列表、元组、集合或字符串拼接的字面量 `__all__`。名字在模块级有绑定就算已定义：函数、类、普通赋值、类型标注赋值、模块级 `if`/`for`/`with`/`try` 块里的赋值，以及导入（包括重导出）。非字面量的 `__all__` 表达式会跳过并计入 `dynamic_all_skipped`。JSON 包含 `root`、带 `path`、`name`、`line` 的 `violations` 数组、`counts` 和 `parse_errors`。加 `--check` 时，有任何违规退出 `1`；扫描不完整或有解析失败但没有违规时退出 `2`。同一份报告也通过 `GET /api/project/{id}/exports` 提供。运行期 star import 和动态 `getattr` 不在静态模型内。
 
 ### 找出改动影响的测试
 

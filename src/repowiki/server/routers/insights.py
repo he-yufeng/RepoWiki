@@ -321,6 +321,18 @@ def get_unused_imports(project_id: str):
     return serialize_unused_imports(build_unused_import_report(project), project.name)
 
 
+@router.get("/project/{project_id}/exports")
+def get_exports(project_id: str):
+    """undefined names in literal Python __all__ lists, the same as `repowiki check-exports`."""
+    project, err = _project_or_404(project_id)
+    if err:
+        return err
+
+    from repowiki.core.exports import build_check_exports_report, serialize_exports
+
+    return serialize_exports(build_check_exports_report(project), project.name)
+
+
 def _is_shallow_clone(root: str) -> bool:
     try:
         out = subprocess.run(

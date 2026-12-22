@@ -454,6 +454,31 @@ def check_installed_trace(wheel):
             "parse_errors": [],
         }
 
+        exports_repo = Path(work) / "exports-fixture"
+        exports_repo.mkdir()
+        (exports_repo / "app.py").write_text(
+            "value = 1\n__all__ = [\"value\", \"missing\"]\n", encoding="utf-8"
+        )
+        exports_result = subprocess.run(
+            [str(cli), "check-exports", str(exports_repo), "--format", "json"],
+            cwd=work, env=env, capture_output=True, text=True, encoding="utf-8", check=True, timeout=20,
+        )
+        assert not exports_result.stderr, exports_result.stderr
+        assert json.loads(exports_result.stdout) == {
+            "root": str(exports_repo),
+            "violations": [{"path": "app.py", "name": "missing", "line": 2}],
+            "counts": {
+                "python_files": 1, "modules_checked": 1, "violations": 1,
+                "dynamic_all_skipped": 0, "parse_errors": 0,
+            },
+            "parse_errors": [],
+            "notes": (
+                "Static __all__ checks only; literal lists are inspected, dynamic __all__ "
+                "expressions are skipped, and names bound at module scope including imports "
+                "count as defined. Runtime star imports and dynamic getattr are not followed."
+            ),
+        }
+
         from fastapi.testclient import TestClient
 
         from repowiki.core.cache import Cache
@@ -502,6 +527,11 @@ def check_installed_trace(wheel):
             root=str(unusedimports_repo),
             files=scan_directory(str(unusedimports_repo)),
         )
+        exports_context = ProjectContext(
+            name="wheel-exports",
+            root=str(exports_repo),
+            files=scan_directory(str(exports_repo)),
+        )
         app_module._projects["wheel-fixture"] = {
             "info": ProjectInfo(id="wheel-fixture", name="wheel-fixture", status="done"),
             "wiki": None,
@@ -538,6 +568,12 @@ def check_installed_trace(wheel):
             "project": unusedimports_context,
             "progress": [],
         }
+        app_module._projects["wheel-exports"] = {
+            "info": ProjectInfo(id="wheel-exports", name="wheel-exports", status="done"),
+            "wiki": None,
+            "project": exports_context,
+            "progress": [],
+        }
         with TestClient(app_module.create_app(static_dir=package / "server/static")) as client:
             calls_result = client.get(
                 "/api/project/wheel-fixture/calls", params={"symbol": f"{middle}:evaluate"}
@@ -552,6 +588,7 @@ def check_installed_trace(wheel):
             testmap_api = client.get("/api/project/wheel-testmap/testmap")
             deadcode_api = client.get("/api/project/wheel-deadcode/dead-code")
             unusedimports_api = client.get("/api/project/wheel-unusedimports/unused-imports")
+            exports_api = client.get("/api/project/wheel-exports/exports")
         assert calls_result.status_code == 200
         assert calls_result.json() == {
             "symbol": f"{middle}:evaluate",
@@ -624,6 +661,21 @@ def check_installed_trace(wheel):
                 "skipped_files": 0, "parse_errors": 0,
             },
             "parse_errors": [],
+        }
+        assert exports_api.status_code == 200
+        assert exports_api.json() == {
+            "root": "wheel-exports",
+            "violations": [{"path": "app.py", "name": "missing", "line": 2}],
+            "counts": {
+                "python_files": 1, "modules_checked": 1, "violations": 1,
+                "dynamic_all_skipped": 0, "parse_errors": 0,
+            },
+            "parse_errors": [],
+            "notes": (
+                "Static __all__ checks only; literal lists are inspected, dynamic __all__ "
+                "expressions are skipped, and names bound at module scope including imports "
+                "count as defined. Runtime star imports and dynamic getattr are not followed."
+            ),
         }
         app_module._projects.clear()
         static_ui_has_calls = any(
