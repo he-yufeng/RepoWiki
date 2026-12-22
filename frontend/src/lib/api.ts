@@ -432,3 +432,48 @@ export async function getUnusedImports(projectId: string): Promise<UnusedImports
   const res = await fetch(`${BASE}/project/${projectId}/unused-imports`, { headers: getHeaders() });
   return res.json();
 }
+
+export interface DeadModulesResponse {
+  root: string;
+  candidates: string[];
+  counts: {
+    python_files: number;
+    candidates: number;
+    entrypoints_skipped: number;
+    tests_skipped: number;
+    initializers_skipped: number;
+  };
+  notes: string;
+  error?: string;
+}
+
+export async function getDeadModules(projectId: string): Promise<DeadModulesResponse> {
+  const res = await fetch(`${BASE}/project/${projectId}/dead-modules`, { headers: getHeaders() });
+  return res.json();
+}
+
+export interface ExportViolation {
+  path: string;
+  name: string;
+  line: number;
+}
+
+export interface ExportsResponse {
+  root: string;
+  violations: ExportViolation[];
+  counts: {
+    python_files: number;
+    modules_checked: number;
+    violations: number;
+    dynamic_all_skipped: number;
+    parse_errors: number;
+  };
+  parse_errors: { path: string; error: string }[];
+  notes: string;
+  error?: string;
+}
+
+export async function getExports(projectId: string): Promise<ExportsResponse> {
+  const res = await fetch(`${BASE}/project/${projectId}/exports`, { headers: getHeaders() });
+  return res.json();
+}

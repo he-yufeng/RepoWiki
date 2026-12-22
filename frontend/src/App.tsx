@@ -15,6 +15,8 @@ import CyclesView from "./pages/CyclesView";
 import TestMapView from "./pages/TestMapView";
 import DeadCodeView from "./pages/DeadCodeView";
 import UnusedImportsView from "./pages/UnusedImportsView";
+import DeadModulesView from "./pages/DeadModulesView";
+import ExportsView from "./pages/ExportsView";
 
 export default function App() {
   return (
@@ -36,6 +38,8 @@ export default function App() {
         <Route path="/project/:id/testmap" element={<TestMapView />} />
         <Route path="/project/:id/dead-code" element={<DeadCodeView />} />
         <Route path="/project/:id/unused-imports" element={<UnusedImportsView />} />
+        <Route path="/project/:id/dead-modules" element={<DeadModulesView />} />
+        <Route path="/project/:id/exports" element={<ExportsView />} />
       </Routes>
     </BrowserRouter>
   );

@@ -718,6 +718,16 @@ def check_installed_trace(wheel):
             for asset in (package / "server/static/assets").glob("*.js")
         )
         assert static_ui_has_unusedimports
+        static_ui_has_deadmodules = any(
+            "No unimported regular Python modules found in this scan." in asset.read_text(encoding="utf-8", errors="ignore")
+            for asset in (package / "server/static/assets").glob("*.js")
+        )
+        assert static_ui_has_deadmodules
+        static_ui_has_exports = any(
+            "No undefined __all__ exports found in this scan." in asset.read_text(encoding="utf-8", errors="ignore")
+            for asset in (package / "server/static/assets").glob("*.js")
+        )
+        assert static_ui_has_exports
     print(json.dumps({"traceExit": result.returncode, "impactExit": impact.returncode,
                       "acyclicCheckExit": acyclic.returncode, "cycleCheckExit": cyclic.returncode,
                       "importCheckExit": checked.returncode, "importRulesExit": rules_result.returncode,
@@ -747,6 +757,8 @@ def check_installed_trace(wheel):
                       "staticUiHasDeadCode": static_ui_has_deadcode,
                       "unusedimportsApiExit": unusedimports_api.status_code,
                       "staticUiHasUnusedImports": static_ui_has_unusedimports,
+                      "staticUiHasDeadModules": static_ui_has_deadmodules,
+                      "staticUiHasExports": static_ui_has_exports,
                       "dataflowExit": dataflow_result.returncode,
                       "dataflowTextExit": dataflow_text.returncode,
                       "version": repowiki.__version__, "wheelSha256": hashlib.sha256(wheel.read_bytes()).hexdigest(),
