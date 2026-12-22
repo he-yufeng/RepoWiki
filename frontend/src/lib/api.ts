@@ -477,3 +477,31 @@ export async function getExports(projectId: string): Promise<ExportsResponse> {
   const res = await fetch(`${BASE}/project/${projectId}/exports`, { headers: getHeaders() });
   return res.json();
 }
+
+export interface RelativeImportEntry {
+  path: string;
+  line: number;
+  module: string;
+  target: string;
+  reason: "not_found" | "outside_repository";
+}
+
+export interface RelativeImportError {
+  path: string;
+  line: number | null;
+  error: string;
+}
+
+export interface RelativeImportsResponse {
+  root: string;
+  checked: number;
+  unresolved: RelativeImportEntry[];
+  errors?: RelativeImportError[];
+  partial_coverage?: string;
+  error?: string;
+}
+
+export async function getRelativeImports(projectId: string): Promise<RelativeImportsResponse> {
+  const res = await fetch(`${BASE}/project/${projectId}/relative-imports`, { headers: getHeaders() });
+  return res.json();
+}

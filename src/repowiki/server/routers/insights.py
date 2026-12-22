@@ -333,6 +333,21 @@ def get_exports(project_id: str):
     return serialize_exports(build_check_exports_report(project), project.name)
 
 
+@router.get("/project/{project_id}/relative-imports")
+def get_relative_imports(project_id: str):
+    """unresolved explicit Python relative imports, the same as `repowiki relative-imports`."""
+    project, err = _project_or_404(project_id)
+    if err:
+        return err
+
+    from repowiki.core.relative_imports import (
+        build_relative_import_report,
+        serialize_relative_imports,
+    )
+
+    return serialize_relative_imports(build_relative_import_report(project), project.name)
+
+
 def _is_shallow_clone(root: str) -> bool:
     try:
         out = subprocess.run(
