@@ -74,6 +74,7 @@ export default function WikiView() {
         onDeadModules={() => navigate(`/project/${id}/dead-modules`)}
         onExports={() => navigate(`/project/${id}/exports`)}
         onRelativeImports={() => navigate(`/project/${id}/relative-imports`)}
+        onInheritance={() => navigate(`/project/${id}/inheritance`)}
       />
 
       {/* main content */}

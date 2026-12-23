@@ -505,3 +505,33 @@ export async function getRelativeImports(projectId: string): Promise<RelativeImp
   const res = await fetch(`${BASE}/project/${projectId}/relative-imports`, { headers: getHeaders() });
   return res.json();
 }
+
+export interface InheritanceClassEntry {
+  path: string;
+  name: string;
+  qualified_name: string;
+  line: number;
+  bases: string[];
+  resolved_bases: string[];
+  unresolved_bases: string[];
+}
+
+export interface InheritanceResponse {
+  root: string;
+  classes: InheritanceClassEntry[];
+  counts: {
+    python_files: number;
+    classes: number;
+    resolved_bases: number;
+    unresolved_bases: number;
+    parse_errors: number;
+  };
+  parse_errors: { path: string; line: number; error: string }[];
+  notes: string;
+  error?: string;
+}
+
+export async function getInheritance(projectId: string): Promise<InheritanceResponse> {
+  const res = await fetch(`${BASE}/project/${projectId}/inheritance`, { headers: getHeaders() });
+  return res.json();
+}
