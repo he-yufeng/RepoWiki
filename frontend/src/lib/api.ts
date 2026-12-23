@@ -506,6 +506,41 @@ export async function getRelativeImports(projectId: string): Promise<RelativeImp
   return res.json();
 }
 
+export interface ComplexityFunctionEntry {
+  path: string;
+  name: string;
+  qualified_name: string;
+  kind: string;
+  signature: string;
+  line: number;
+  end_line: number;
+  complexity: number;
+  is_async: boolean;
+}
+
+export interface ComplexityResponse {
+  root: string;
+  counts: {
+    python_files: number;
+    functions: number;
+    max_complexity: number;
+    parse_errors: number;
+    matched?: number;
+    reported?: number;
+  };
+  functions: ComplexityFunctionEntry[];
+  parse_errors: { path: string; line: number; error: string }[];
+  notes: string;
+  truncated?: boolean;
+  partial_coverage?: string;
+  error?: string;
+}
+
+export async function getComplexity(projectId: string): Promise<ComplexityResponse> {
+  const res = await fetch(`${BASE}/project/${projectId}/complexity`, { headers: getHeaders() });
+  return res.json();
+}
+
 export interface InheritanceClassEntry {
   path: string;
   name: string;

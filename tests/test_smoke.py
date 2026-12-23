@@ -48,6 +48,7 @@ def check_installed_trace(wheel):
             "core/symbols.py",
             "core/relative_imports.py",
             "core/inheritance.py",
+            "core/complexity.py",
             "core/hotspots.py",
             "server/routers/wiki.py",
             "server/routers/insights.py",
@@ -314,7 +315,10 @@ def check_installed_trace(wheel):
         inheritance_repo = Path(work) / "inheritance-fixture"
         (inheritance_repo / "pkg").mkdir(parents=True)
         (inheritance_repo / "pkg" / "__init__.py").write_text("", encoding="utf-8")
-        (inheritance_repo / "pkg" / "base.py").write_text("class Animal:\n    pass\n", encoding="utf-8")
+        (inheritance_repo / "pkg" / "base.py").write_text(
+            "class Animal:\n    pass\n\n\ndef classify(value):\n    if value:\n        return 1\n    return 0\n",
+            encoding="utf-8",
+        )
         (inheritance_repo / "pkg" / "dog.py").write_text(
             "from .base import Animal\n\nclass Dog(Animal):\n    pass\n", encoding="utf-8"
         )
@@ -326,6 +330,18 @@ def check_installed_trace(wheel):
         inheritance_cli = json.loads(inheritance_result.stdout)
         assert inheritance_cli["counts"]["resolved_bases"] == 1
         assert inheritance_cli["classes"][1]["resolved_bases"] == ["pkg/base.py:Animal"]
+        complexity_result = subprocess.run(
+            [str(cli), "complexity", str(inheritance_repo), "--min-complexity", "2", "--format", "json"],
+            cwd=work, env=env, capture_output=True, text=True, encoding="utf-8", check=True, timeout=20,
+        )
+        assert not complexity_result.stderr
+        complexity_cli = json.loads(complexity_result.stdout)
+        assert complexity_cli["counts"]["functions"] == 1
+        assert complexity_cli["counts"]["matched"] == 1
+        assert complexity_cli["functions"] == [{
+            "path": "pkg/base.py", "name": "classify", "qualified_name": "classify", "kind": "function",
+            "signature": "def classify(value)", "line": 5, "end_line": 8, "complexity": 2, "is_async": False,
+        }]
 
         affected_repo = Path(work) / "affected-fixture"
         affected_files = {
@@ -639,6 +655,7 @@ def check_installed_trace(wheel):
             exports_api = client.get("/api/project/wheel-exports/exports")
             relative_api = client.get("/api/project/wheel-relative/relative-imports")
             inheritance_api = client.get("/api/project/wheel-inheritance/inheritance")
+            complexity_api = client.get("/api/project/wheel-inheritance/complexity")
         assert calls_result.status_code == 200
         assert calls_result.json() == {
             "symbol": f"{middle}:evaluate",
@@ -757,6 +774,13 @@ def check_installed_trace(wheel):
             "unresolved_bases": 0, "parse_errors": 0,
         }
         assert inheritance_payload["parse_errors"] == []
+        assert complexity_api.status_code == 200
+        complexity_payload = complexity_api.json()
+        assert complexity_payload["root"] == "wheel-inheritance"
+        assert complexity_payload["counts"]["functions"] == 1
+        assert complexity_payload["counts"]["max_complexity"] == 2
+        assert complexity_payload["functions"][0]["qualified_name"] == "classify"
+        assert complexity_payload["functions"][0]["complexity"] == 2
         app_module._projects.clear()
         static_ui_has_calls = any(
             "Call relations" in asset.read_text(encoding="utf-8", errors="ignore")
@@ -818,6 +842,12 @@ def check_installed_trace(wheel):
             for asset in (package / "server/static/assets").glob("*.js")
         )
         assert static_ui_has_inheritance
+        static_ui_has_complexity = any(
+            "Calculating function complexity..." in asset.read_text(encoding="utf-8", errors="ignore")
+            and "This scan has partial coverage" in asset.read_text(encoding="utf-8", errors="ignore")
+            for asset in (package / "server/static/assets").glob("*.js")
+        )
+        assert static_ui_has_complexity
     print(json.dumps({"traceExit": result.returncode, "impactExit": impact.returncode,
                       "acyclicCheckExit": acyclic.returncode, "cycleCheckExit": cyclic.returncode,
                       "importCheckExit": checked.returncode, "importRulesExit": rules_result.returncode,
@@ -834,6 +864,9 @@ def check_installed_trace(wheel):
                       "unusedimportsExit": unusedimports_result.returncode,
                       "relativeCleanExit": relative_clean.returncode, "relativeBrokenExit": relative_broken.returncode,
                       "inheritanceExit": inheritance_result.returncode,
+                      "complexityExit": complexity_result.returncode,
+                      "complexityApiExit": complexity_api.status_code,
+                      "staticUiHasComplexity": static_ui_has_complexity,
                       "callsApiExit": calls_result.status_code, "staticUiHasCallRelations": static_ui_has_calls,
                       "hotspotsApiExit": hotspots_api.status_code, "staticUiHasHotspots": static_ui_has_hotspots,
                       "affectedApiExit": affected_api.status_code,

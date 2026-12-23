@@ -4,7 +4,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "repowiki"
-version = "0.43.0"
+version = "0.44.0"
 description = "Open-source DeepWiki alternative - generate comprehensive wiki documentation for any codebase"
 readme = "README.md"
 license = "MIT"
@@ -82,3 +82,7 @@ artifacts = ["src/repowiki/server/static/**"]
 
 [tool.hatch.build.targets.wheel]
 packages = ["src/repowiki"]
+core-metadata-version = "2.4"
+
+[tool.hatch.build.targets.sdist]
+core-metadata-version = "2.4"

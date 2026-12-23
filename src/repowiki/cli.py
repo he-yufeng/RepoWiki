@@ -434,6 +434,55 @@ def inheritance_report(repo: str, fmt: str):
         )
 
 
+@cli.command(name="complexity")
+@click.argument("repo", type=click.Path(exists=True, file_okay=False))
+@click.option("--format", "fmt", type=click.Choice(["text", "json"]), default="text", show_default=True)
+@click.option("--min-complexity", type=int, default=1, show_default=True)
+@click.option("--limit", type=int, default=50, show_default=True)
+def complexity_report(repo: str, fmt: str, min_complexity: int, limit: int):
+    """Rank Python functions by cyclomatic complexity without LLM calls."""
+    import json
+
+    from repowiki.core.complexity import build_complexity_report, serialize_complexity
+    from repowiki.core.models import ProjectContext, ScanReport
+    from repowiki.core.scanner import scan_directory
+
+    if min_complexity < 1:
+        raise click.UsageError("--min-complexity must be greater than zero")
+    if limit < 1:
+        raise click.UsageError("--limit must be greater than zero")
+    scan_report = ScanReport()
+    files = scan_directory(repo, report=scan_report)
+    report = build_complexity_report(ProjectContext(name=repo, root=repo, files=files))
+    payload = serialize_complexity(
+        report,
+        repo,
+        min_complexity=min_complexity,
+        limit=limit,
+    )
+    if scan_report.partial:
+        payload["partial_coverage"] = scan_report.summary_line()
+        click.echo(f"Partial coverage: {scan_report.summary_line()}", err=True)
+    if payload["parse_errors"]:
+        click.echo(f"Parse errors: {len(payload['parse_errors'])} file(s) skipped.", err=True)
+    if fmt == "json":
+        click.echo(json.dumps(payload, ensure_ascii=False))
+        return
+
+    click.echo(
+        f"{payload['counts']['matched']} matching function(s), "
+        f"showing {payload['counts']['reported']} of {payload['counts']['functions']} total:"
+    )
+    for entry in payload["functions"]:
+        click.echo(
+            f"  {entry['path']}:{entry['line']} {entry['qualified_name']}  "
+            f"complexity={entry['complexity']}"
+        )
+    if not payload["functions"]:
+        click.echo("  none")
+    click.echo("Decision-point count per function, not a maintainability score.")
+
+
 @cli.command(name="unused-imports")
 @click.argument("repo", type=click.Path(exists=True, file_okay=False))
 @click.option(

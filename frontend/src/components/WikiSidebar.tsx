@@ -22,9 +22,10 @@ interface Props {
   onExports?: () => void;
   onRelativeImports?: () => void;
   onInheritance?: () => void;
+  onComplexity?: () => void;
 }
 
-export default function WikiSidebar({ sidebar, currentPageId, projectName, onNavigate, onChat, onHome, onMap, onDiff, onCards, onSymbols, onHotspots, onAffectedTests, onDataflow, onCycles, onTestMap, onDeadCode, onUnusedImports, onDeadModules, onExports, onRelativeImports, onInheritance }: Props) {
+export default function WikiSidebar({ sidebar, currentPageId, projectName, onNavigate, onChat, onHome, onMap, onDiff, onCards, onSymbols, onHotspots, onAffectedTests, onDataflow, onCycles, onTestMap, onDeadCode, onUnusedImports, onDeadModules, onExports, onRelativeImports, onInheritance, onComplexity }: Props) {
   return (
     <aside className="w-64 bg-slate-50 border-r border-slate-200 flex flex-col h-full shrink-0">
       <div className="px-4 py-4 border-b border-slate-200">
@@ -71,7 +72,7 @@ export default function WikiSidebar({ sidebar, currentPageId, projectName, onNav
       </nav>
 
       <div className="border-t border-slate-200 p-3 space-y-2">
-        {(onMap || onDiff || onCards || onHotspots || onAffectedTests || onDataflow || onCycles || onTestMap || onDeadCode || onUnusedImports || onDeadModules || onExports || onRelativeImports || onInheritance) && (
+        {(onMap || onDiff || onCards || onHotspots || onAffectedTests || onDataflow || onCycles || onTestMap || onDeadCode || onUnusedImports || onDeadModules || onExports || onRelativeImports || onInheritance || onComplexity) && (
           <div className="grid grid-cols-2 gap-2">
             {onMap && (
               <button
@@ -183,6 +184,14 @@ export default function WikiSidebar({ sidebar, currentPageId, projectName, onNav
                 className="px-2 py-1.5 border border-slate-300 text-slate-600 rounded-md text-xs font-medium hover:bg-slate-100 transition-colors"
               >
                 Inheritance
+              </button>
+            )}
+            {onComplexity && (
+              <button
+                onClick={onComplexity}
+                className="px-2 py-1.5 border border-slate-300 text-slate-600 rounded-md text-xs font-medium hover:bg-slate-100 transition-colors"
+              >
+                Complexity
               </button>
             )}
           </div>
