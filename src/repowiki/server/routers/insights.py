@@ -360,6 +360,22 @@ def get_inheritance(project_id: str):
     return serialize_inheritance(build_inheritance_report(project), project.name)
 
 
+@router.get("/project/{project_id}/coupling")
+def get_coupling(project_id: str):
+    """Module afferent/efferent coupling, the same as `repowiki coupling`."""
+    project, err = _project_or_404(project_id)
+    if err:
+        return err
+
+    from repowiki.core.coupling import build_coupling_report, serialize_coupling
+    from repowiki.core.graph import DependencyGraph
+
+    graph = DependencyGraph.build_from_project(project)
+    payload = serialize_coupling(build_coupling_report(project.root, graph))
+    payload["root"] = project.name
+    return payload
+
+
 def _is_shallow_clone(root: str) -> bool:
     try:
         out = subprocess.run(
