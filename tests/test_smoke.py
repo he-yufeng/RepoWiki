@@ -47,6 +47,7 @@ def check_installed_trace(wheel):
             "core/dataflow.py",
             "core/symbols.py",
             "core/relative_imports.py",
+            "core/inheritance.py",
             "core/hotspots.py",
             "server/routers/wiki.py",
             "server/routers/insights.py",
@@ -310,6 +311,22 @@ def check_installed_trace(wheel):
             }],
         }
 
+        inheritance_repo = Path(work) / "inheritance-fixture"
+        (inheritance_repo / "pkg").mkdir(parents=True)
+        (inheritance_repo / "pkg" / "__init__.py").write_text("", encoding="utf-8")
+        (inheritance_repo / "pkg" / "base.py").write_text("class Animal:\n    pass\n", encoding="utf-8")
+        (inheritance_repo / "pkg" / "dog.py").write_text(
+            "from .base import Animal\n\nclass Dog(Animal):\n    pass\n", encoding="utf-8"
+        )
+        inheritance_result = subprocess.run(
+            [str(cli), "inheritance", str(inheritance_repo), "--format", "json"],
+            cwd=work, env=env, capture_output=True, text=True, encoding="utf-8", check=True, timeout=20,
+        )
+        assert not inheritance_result.stderr
+        inheritance_cli = json.loads(inheritance_result.stdout)
+        assert inheritance_cli["counts"]["resolved_bases"] == 1
+        assert inheritance_cli["classes"][1]["resolved_bases"] == ["pkg/base.py:Animal"]
+
         affected_repo = Path(work) / "affected-fixture"
         affected_files = {
             "src/pkg/__init__.py": "",
@@ -546,6 +563,11 @@ def check_installed_trace(wheel):
             root=str(relative_repo),
             files=scan_directory(str(relative_repo)),
         )
+        inheritance_context = ProjectContext(
+            name="wheel-inheritance",
+            root=str(inheritance_repo),
+            files=scan_directory(str(inheritance_repo)),
+        )
         app_module._projects["wheel-fixture"] = {
             "info": ProjectInfo(id="wheel-fixture", name="wheel-fixture", status="done"),
             "wiki": None,
@@ -594,6 +616,12 @@ def check_installed_trace(wheel):
             "project": relative_context,
             "progress": [],
         }
+        app_module._projects["wheel-inheritance"] = {
+            "info": ProjectInfo(id="wheel-inheritance", name="wheel-inheritance", status="done"),
+            "wiki": None,
+            "project": inheritance_context,
+            "progress": [],
+        }
         with TestClient(app_module.create_app(static_dir=package / "server/static")) as client:
             calls_result = client.get(
                 "/api/project/wheel-fixture/calls", params={"symbol": f"{middle}:evaluate"}
@@ -610,6 +638,7 @@ def check_installed_trace(wheel):
             unusedimports_api = client.get("/api/project/wheel-unusedimports/unused-imports")
             exports_api = client.get("/api/project/wheel-exports/exports")
             relative_api = client.get("/api/project/wheel-relative/relative-imports")
+            inheritance_api = client.get("/api/project/wheel-inheritance/inheritance")
         assert calls_result.status_code == 200
         assert calls_result.json() == {
             "symbol": f"{middle}:evaluate",
@@ -709,6 +738,25 @@ def check_installed_trace(wheel):
             "errors": [{"path": "pkg/broken.py", "line": 1, "error": "invalid Python syntax"}],
             "partial_coverage": "1 Python file(s) could not be parsed",
         }
+        assert inheritance_api.status_code == 200
+        inheritance_payload = inheritance_api.json()
+        assert inheritance_payload["root"] == "wheel-inheritance"
+        assert inheritance_payload["classes"] == [
+            {
+                "path": "pkg/base.py", "name": "Animal", "qualified_name": "Animal", "line": 1,
+                "bases": [], "resolved_bases": [], "unresolved_bases": [],
+            },
+            {
+                "path": "pkg/dog.py", "name": "Dog", "qualified_name": "Dog", "line": 3,
+                "bases": ["Animal"], "resolved_bases": ["pkg/base.py:Animal"],
+                "unresolved_bases": [],
+            },
+        ]
+        assert inheritance_payload["counts"] == {
+            "python_files": 2, "classes": 2, "resolved_bases": 1,
+            "unresolved_bases": 0, "parse_errors": 0,
+        }
+        assert inheritance_payload["parse_errors"] == []
         app_module._projects.clear()
         static_ui_has_calls = any(
             "Call relations" in asset.read_text(encoding="utf-8", errors="ignore")
@@ -765,6 +813,11 @@ def check_installed_trace(wheel):
             for asset in (package / "server/static/assets").glob("*.js")
         )
         assert static_ui_has_relativeimports
+        static_ui_has_inheritance = any(
+            "Resolving class bases..." in asset.read_text(encoding="utf-8", errors="ignore")
+            for asset in (package / "server/static/assets").glob("*.js")
+        )
+        assert static_ui_has_inheritance
     print(json.dumps({"traceExit": result.returncode, "impactExit": impact.returncode,
                       "acyclicCheckExit": acyclic.returncode, "cycleCheckExit": cyclic.returncode,
                       "importCheckExit": checked.returncode, "importRulesExit": rules_result.returncode,
@@ -780,6 +833,7 @@ def check_installed_trace(wheel):
                       "deadcodeExit": deadcode_result.returncode,
                       "unusedimportsExit": unusedimports_result.returncode,
                       "relativeCleanExit": relative_clean.returncode, "relativeBrokenExit": relative_broken.returncode,
+                      "inheritanceExit": inheritance_result.returncode,
                       "callsApiExit": calls_result.status_code, "staticUiHasCallRelations": static_ui_has_calls,
                       "hotspotsApiExit": hotspots_api.status_code, "staticUiHasHotspots": static_ui_has_hotspots,
                       "affectedApiExit": affected_api.status_code,
@@ -797,7 +851,9 @@ def check_installed_trace(wheel):
                       "staticUiHasDeadModules": static_ui_has_deadmodules,
                       "staticUiHasExports": static_ui_has_exports,
                       "relativeimportsApiExit": relative_api.status_code,
+                      "inheritanceApiExit": inheritance_api.status_code,
                       "staticUiHasRelativeImports": static_ui_has_relativeimports,
+                      "staticUiHasInheritance": static_ui_has_inheritance,
                       "dataflowExit": dataflow_result.returncode,
                       "dataflowTextExit": dataflow_text.returncode,
                       "version": repowiki.__version__, "wheelSha256": hashlib.sha256(wheel.read_bytes()).hexdigest(),

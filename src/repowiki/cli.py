@@ -379,6 +379,61 @@ def dead_modules_report(repo: str, fmt: str, check: bool):
         click.get_current_context().exit(2)
 
 
+@cli.command(name="inheritance")
+@click.argument("repo", type=click.Path(exists=True, file_okay=False))
+@click.option(
+    "--format",
+    "fmt",
+    type=click.Choice(["text", "json"]),
+    default="text",
+    show_default=True,
+)
+def inheritance_report(repo: str, fmt: str):
+    """List Python classes and the scanned classes they inherit from."""
+    import json
+
+    from repowiki.core.inheritance import build_inheritance_report, serialize_inheritance
+    from repowiki.core.models import ProjectContext, ScanReport
+    from repowiki.core.scanner import scan_directory
+
+    scan_report = ScanReport()
+    files = scan_directory(repo, report=scan_report)
+    report = build_inheritance_report(ProjectContext(name=repo, root=repo, files=files))
+    payload = serialize_inheritance(report, repo)
+    if scan_report.partial:
+        payload["partial_coverage"] = scan_report.summary_line()
+        click.echo(f"Partial coverage: {scan_report.summary_line()}", err=True)
+
+    if fmt == "json":
+        click.echo(json.dumps(payload, ensure_ascii=False))
+        return
+
+    edges = [
+        (f"{entry['path']}:{entry['qualified_name']}", base)
+        for entry in payload["classes"]
+        for base in entry["resolved_bases"]
+    ]
+    if edges:
+        click.echo(
+            f"Local class inheritance across {payload['counts']['python_files']} Python file(s):"
+        )
+        for child, base in edges:
+            click.echo(f"  {child} -> {base}")
+    else:
+        click.echo(
+            f"No resolved local class inheritance across "
+            f"{payload['counts']['python_files']} Python file(s)."
+        )
+    click.echo(
+        f"Unresolved base expressions: {payload['counts']['unresolved_bases']} "
+        "(third-party, dynamic, or not imported)."
+    )
+    if payload["parse_errors"]:
+        click.echo(
+            f"Parse errors: {len(payload['parse_errors'])} file(s) skipped.", err=True
+        )
+
+
 @cli.command(name="unused-imports")
 @click.argument("repo", type=click.Path(exists=True, file_okay=False))
 @click.option(

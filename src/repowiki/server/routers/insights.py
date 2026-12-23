@@ -348,6 +348,18 @@ def get_relative_imports(project_id: str):
     return serialize_relative_imports(build_relative_import_report(project), project.name)
 
 
+@router.get("/project/{project_id}/inheritance")
+def get_inheritance(project_id: str):
+    """Python class inheritance from local bases, the same as `repowiki inheritance`."""
+    project, err = _project_or_404(project_id)
+    if err:
+        return err
+
+    from repowiki.core.inheritance import build_inheritance_report, serialize_inheritance
+
+    return serialize_inheritance(build_inheritance_report(project), project.name)
+
+
 def _is_shallow_clone(root: str) -> bool:
     try:
         out = subprocess.run(
