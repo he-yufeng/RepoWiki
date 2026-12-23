@@ -76,6 +76,7 @@ repowiki serve ./my-project   # 可选：启动时直接加载一个项目
 - **相对导入检查**：`repowiki relative-imports` 找出本地模块目标不存在的显式 Python 相对导入，给出源码行和 CI 退出码。空模块和命名空间包都能识别，不执行被检查的仓库。Web 的 Relative Imports 页面通过 `GET /api/project/{id}/relative-imports` 读取同一份报告，每行链接到源码行，并可在本地按文件、导入模块、目标、原因或行号筛选。
 - **类继承关系**：`repowiki inheritance` 列出 Python 类及其继承的被扫描类；解析同文件基类、扫描树内的显式导入和模块限定基类，其余基类留作未解析。Web 的 Class Inheritance 页面提供同一张表并链接到每个类定义。
 - **模块耦合**：`repowiki coupling` 基于已解析的 import 图报告每个模块的传入耦合（有多少个其他模块 import 它）、传出耦合（它 import 了多少个其他模块）和不稳定度 Ce / (Ca + Ce)，模块划分与 Mermaid 模块图一致。`GET /api/project/{id}/coupling` 提供同一份报告。
+- **函数复杂度**：`repowiki complexity` 按圈复杂度给 Python 函数和方法排序，从 1 开始，分支、循环、异常处理、布尔判断、推导式条件和非默认 match 分支都会计入。嵌套函数单独列出，不重复算进外层。`--min-complexity` 和 `--limit` 用来收窄终端报告；JSON 带函数签名和准确行号。Web 的 Function Complexity 页面通过 `GET /api/project/{id}/complexity` 读取同一份报告，每个函数都能点进源码，并可按名称、路径、签名和阈值筛选。它只是审查入口，不是可维护性评分。
 - **知识卡片**：卡片页把每个模块压成一张卡片：一句话用途、文件数、暴露的符号与关键概念、模块内链接、最先该打开的入口文件；仓库有可用 git 历史时，还会标出提交次数最多的改动热点文件。在长文档之前先翻一遍卡片，是挑入口最快的方式。
 - **增量重跑**：输出目录里的 `.repowiki-state.json` 记录每个页面由哪些输入生成，再次扫描只重新生成源码有变化的页面，并清理被删模块对应的页面；JSON 和 HTML 导出在内容没有变化时直接不写盘。加 `--full` 可强制全量重建。没变的页面连 LLM 调用都省掉：分析结果存在按内容寻址的 SQLite 缓存里（`~/.repowiki/cache.db`），小改之后重扫对没动的模块零 API 调用。想提交后自动刷新，在 `.git/hooks/post-commit` 里触发一次 `repowiki scan . --site -o docs/wiki &`，或在 CI 里 push 后跑一次——缓存保证了它足够便宜，不需要常驻监听进程。
 - **diff 的评审顺序** — `repowiki diff . main...HEAD` 把一个变更涉及的文件按真实重要性排序（仓库全局 PageRank，外加每个文件的爆炸半径：有多少文件 import 它），评审从真正要紧的地方开始读。被删文件排在最后但不会消失；`--format json` 把同一份评审顺序交给 agent。
@@ -115,6 +116,7 @@ repowiki check-exports . --format json # 字面量 __all__ 里模块未定义的
 repowiki check-exports . --check       # 给 CI 返回未定义导出退出码
 repowiki inheritance . --format json   # Python 类及其被扫描的基类
 repowiki coupling . --format json      # 模块传入/传出耦合与不稳定度
+repowiki complexity . --min-complexity 5 --format json # 按决策点数量给 Python 函数排序
 repowiki scan . --site             # 在 Markdown 导出基础上生成 GitHub Pages 加载页
 ```
 
@@ -303,6 +305,15 @@ repowiki coupling . --format json
 ```
 
 `coupling` 把扫描到的文件划成与 Mermaid 模块图相同的模块：`src`、`lib`、`pkg`、`internal`、`app` 下的路径取下一级目录，其他路径取第一级目录，顶层文件归入 `root`。`afferent`（Ca）统计有多少个不同的其他模块 import 本模块，`efferent`（Ce）统计本模块 import 了多少个不同的其他模块，`instability` 为 Ce / (Ca + Ce)，没有跨模块连边时为 0。两个模块之间即使有多条文件级 import 也只算一条依赖。JSON 包含 `root`、`counts`（`modules`、`files`、`inter_module_edges`）和 `modules` 数组，每项有 `module`、`files`、`afferent`、`efferent`、`instability`，按不稳定度从高到低排序，再按传入耦合和名称排序。`GET /api/project/{id}/coupling` 提供同一份报告。只读取已解析的静态 import 图。
+
+
+### 按决策点给函数排序
+
+```bash
+repowiki complexity . --min-complexity 5 --limit 20 --format json
+```
+
+`complexity` 用标准库 AST 解析 Python 文件，报告顶层函数、类方法和嵌套函数。分数从 1 开始，加入 `if` 和 `elif` 分支、循环、异常处理、额外的布尔操作数、条件表达式、推导式条件，以及非默认或带 guard 的 match 分支。嵌套函数体不会算进外层。JSON 带准确行号、签名、类型和 async 标记，先按复杂度降序，再按路径和名字排序。`--min-complexity` 过滤条目，`--limit` 限制输出数量；计数区分全部函数、符合条件的函数和实际输出的函数。Web 的 Function Complexity 页面通过 `GET /api/project/{id}/complexity` 读取同一份报告，每项链接到源码，支持本地文本和阈值筛选。解析失败和部分扫描会明确显示。这些决策点计数只是审查入口，不是可维护性评分或运行时覆盖结论。
 
 
 ### 找出改动影响的测试

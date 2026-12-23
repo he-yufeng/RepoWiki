@@ -19,6 +19,7 @@ import DeadModulesView from "./pages/DeadModulesView";
 import ExportsView from "./pages/ExportsView";
 import RelativeImportsView from "./pages/RelativeImportsView";
 import InheritanceView from "./pages/InheritanceView";
+import ComplexityView from "./pages/ComplexityView";
 
 export default function App() {
   return (
@@ -44,6 +45,7 @@ export default function App() {
         <Route path="/project/:id/exports" element={<ExportsView />} />
         <Route path="/project/:id/relative-imports" element={<RelativeImportsView />} />
         <Route path="/project/:id/inheritance" element={<InheritanceView />} />
+        <Route path="/project/:id/complexity" element={<ComplexityView />} />
       </Routes>
     </BrowserRouter>
   );

@@ -360,6 +360,21 @@ def get_inheritance(project_id: str):
     return serialize_inheritance(build_inheritance_report(project), project.name)
 
 
+@router.get("/project/{project_id}/complexity")
+def get_complexity(project_id: str):
+    """Python function complexity, the same as `repowiki complexity`."""
+    project, err = _project_or_404(project_id)
+    if err:
+        return err
+
+    from repowiki.core.complexity import build_complexity_report, serialize_complexity
+
+    payload = serialize_complexity(build_complexity_report(project), project.name)
+    if project.coverage is not None and project.coverage.partial:
+        payload["partial_coverage"] = project.coverage.summary_line()
+    return payload
+
+
 @router.get("/project/{project_id}/coupling")
 def get_coupling(project_id: str):
     """Module afferent/efferent coupling, the same as `repowiki coupling`."""
