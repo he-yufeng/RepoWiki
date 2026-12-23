@@ -624,3 +624,29 @@ def test_dead_code_route_returns_unreferenced_definitions_and_counts(monkeypatch
         "parse_errors": [],
     }
     assert missing.status_code == 404
+
+
+# --- coupling ---
+
+def test_coupling_route_reports_module_coupling(monkeypatch, tmp_path):
+    repo = tmp_path / "repo"
+    (repo / "api").mkdir(parents=True)
+    (repo / "core").mkdir()
+    (repo / "api" / "handler.py").write_text("from core.engine import run\n", encoding="utf-8")
+    (repo / "core" / "engine.py").write_text("def run(): ...\n", encoding="utf-8")
+    _seed_project(monkeypatch, repo)
+
+    with _client(monkeypatch, tmp_path) as client:
+        resp = client.get("/api/project/p1/coupling")
+        missing = client.get("/api/project/nope/coupling")
+
+    assert resp.status_code == 200
+    assert resp.json() == {
+        "root": "demo",
+        "counts": {"modules": 2, "files": 2, "inter_module_edges": 1},
+        "modules": [
+            {"module": "api", "files": 1, "afferent": 0, "efferent": 1, "instability": 1.0},
+            {"module": "core", "files": 1, "afferent": 1, "efferent": 0, "instability": 0.0},
+        ],
+    }
+    assert missing.status_code == 404

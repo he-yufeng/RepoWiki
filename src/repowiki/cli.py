@@ -1069,6 +1069,47 @@ def churn_hotspots(repo: str, limit: int, fmt: str, github_history: bool, since:
         )
 
 
+@cli.command(name="coupling")
+@click.argument("repo", type=click.Path(exists=True, file_okay=False))
+@click.option("--format", "fmt", type=click.Choice(["text", "json"]), default="text", show_default=True)
+def module_coupling(repo: str, fmt: str):
+    """Report afferent/efferent coupling and instability per module.
+
+    Modules are the groups used by the Mermaid module diagram. Ca counts
+    other modules importing this one, Ce counts other modules it imports,
+    and instability is Ce / (Ca + Ce): near 0 marks a stable core, near 1
+    an unstable edge. Modules sort most unstable first. Zero LLM calls.
+    """
+    import json
+
+    from repowiki.core.coupling import build_coupling_report, serialize_coupling
+
+    graph, report = _scan_import_graph(repo)
+    coupling = build_coupling_report(repo, graph)
+    payload = serialize_coupling(coupling)
+    if report.partial:
+        payload["partial_coverage"] = report.summary_line()
+    if fmt == "json":
+        click.echo(json.dumps(payload, ensure_ascii=False))
+        return
+
+    counts = payload["counts"]
+    if not payload["modules"]:
+        click.echo("No modules in the scanned import graph.")
+        return
+    click.echo(
+        f"{counts['modules']} module(s), {counts['files']} file(s), "
+        f"{counts['inter_module_edges']} inter-module edge(s) "
+        "(Ca = modules importing it, Ce = modules it imports):"
+    )
+    for entry in payload["modules"]:
+        click.echo(
+            f"  {entry['module']:<20} files={entry['files']:>4}  "
+            f"Ca={entry['afferent']:>3}  Ce={entry['efferent']:>3}  "
+            f"instability={entry['instability']:.4f}"
+        )
+
+
 def _import_scope(value: str) -> str:
     scope = PurePosixPath(value.replace("\\", "/"))
     if not scope.parts or scope.is_absolute() or PureWindowsPath(value).drive or ".." in scope.parts:
