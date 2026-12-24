@@ -49,6 +49,7 @@ def check_installed_trace(wheel):
             "core/relative_imports.py",
             "core/inheritance.py",
             "core/complexity.py",
+            "core/duplicates.py",
             "core/hotspots.py",
             "server/routers/wiki.py",
             "server/routers/insights.py",
@@ -342,6 +343,28 @@ def check_installed_trace(wheel):
             "path": "pkg/base.py", "name": "classify", "qualified_name": "classify", "kind": "function",
             "signature": "def classify(value)", "line": 5, "end_line": 8, "complexity": 2, "is_async": False,
         }]
+        duplicates_repo = Path(work) / "wheel-duplicates"
+        (duplicates_repo / "pkg").mkdir(parents=True)
+        body = "    value = value.strip()\n    parts = value.split()\n    return ' '.join(parts)\n"
+        (duplicates_repo / "pkg" / "first.py").write_text(f"def normalize(value):\n{body}", encoding="utf-8")
+        (duplicates_repo / "pkg" / "second.py").write_text(
+            f"def clean(value):\n    '''Different docs.'''\n{body}", encoding="utf-8"
+        )
+        duplicates_result = subprocess.run(
+            [str(cli), "duplicates", str(duplicates_repo), "--format", "json"],
+            cwd=work, env=env, capture_output=True, text=True, encoding="utf-8", check=True, timeout=20,
+        )
+        assert not duplicates_result.stderr
+        duplicates_cli = json.loads(duplicates_result.stdout)
+        assert duplicates_cli["counts"] == {
+            "python_files": 2, "functions": 2, "duplicate_groups": 1,
+            "duplicated_functions": 2, "parse_errors": 0,
+            "matched": 1, "reported": 1,
+        }
+        assert duplicates_cli["groups"][0]["lines"] == 4
+        assert duplicates_cli["groups"][0]["is_async"] is False
+        assert len(duplicates_cli["groups"][0]["fingerprint"]) == 12
+        assert [item["qualified_name"] for item in duplicates_cli["groups"][0]["occurrences"]] == ["normalize", "clean"]
 
         affected_repo = Path(work) / "affected-fixture"
         affected_files = {
@@ -584,6 +607,11 @@ def check_installed_trace(wheel):
             root=str(inheritance_repo),
             files=scan_directory(str(inheritance_repo)),
         )
+        duplicates_context = ProjectContext(
+            name="wheel-duplicates",
+            root=str(duplicates_repo),
+            files=scan_directory(str(duplicates_repo)),
+        )
         app_module._projects["wheel-fixture"] = {
             "info": ProjectInfo(id="wheel-fixture", name="wheel-fixture", status="done"),
             "wiki": None,
@@ -638,6 +666,12 @@ def check_installed_trace(wheel):
             "project": inheritance_context,
             "progress": [],
         }
+        app_module._projects["wheel-duplicates"] = {
+            "info": ProjectInfo(id="wheel-duplicates", name="wheel-duplicates", status="done"),
+            "wiki": None,
+            "project": duplicates_context,
+            "progress": [],
+        }
         with TestClient(app_module.create_app(static_dir=package / "server/static")) as client:
             calls_result = client.get(
                 "/api/project/wheel-fixture/calls", params={"symbol": f"{middle}:evaluate"}
@@ -656,6 +690,7 @@ def check_installed_trace(wheel):
             relative_api = client.get("/api/project/wheel-relative/relative-imports")
             inheritance_api = client.get("/api/project/wheel-inheritance/inheritance")
             complexity_api = client.get("/api/project/wheel-inheritance/complexity")
+            duplicates_api = client.get("/api/project/wheel-duplicates/duplicates")
         assert calls_result.status_code == 200
         assert calls_result.json() == {
             "symbol": f"{middle}:evaluate",
@@ -781,6 +816,12 @@ def check_installed_trace(wheel):
         assert complexity_payload["counts"]["max_complexity"] == 2
         assert complexity_payload["functions"][0]["qualified_name"] == "classify"
         assert complexity_payload["functions"][0]["complexity"] == 2
+        assert duplicates_api.status_code == 200
+        duplicates_payload = duplicates_api.json()
+        assert duplicates_payload["root"] == "wheel-duplicates"
+        assert duplicates_payload["counts"]["duplicate_groups"] == 1
+        assert duplicates_payload["groups"][0]["lines"] == 4
+        assert duplicates_payload["groups"][0]["occurrences"][1]["qualified_name"] == "clean"
         app_module._projects.clear()
         static_ui_has_calls = any(
             "Call relations" in asset.read_text(encoding="utf-8", errors="ignore")
@@ -848,6 +889,11 @@ def check_installed_trace(wheel):
             for asset in (package / "server/static/assets").glob("*.js")
         )
         assert static_ui_has_complexity
+        static_ui_has_duplicates = any(
+            "Comparing Python function bodies..." in asset.read_text(encoding="utf-8", errors="ignore")
+            for asset in (package / "server/static/assets").glob("*.js")
+        )
+        assert static_ui_has_duplicates
     print(json.dumps({"traceExit": result.returncode, "impactExit": impact.returncode,
                       "acyclicCheckExit": acyclic.returncode, "cycleCheckExit": cyclic.returncode,
                       "importCheckExit": checked.returncode, "importRulesExit": rules_result.returncode,
@@ -867,6 +913,9 @@ def check_installed_trace(wheel):
                       "complexityExit": complexity_result.returncode,
                       "complexityApiExit": complexity_api.status_code,
                       "staticUiHasComplexity": static_ui_has_complexity,
+                      "duplicatesExit": duplicates_result.returncode,
+                      "duplicatesApiExit": duplicates_api.status_code,
+                      "staticUiHasDuplicates": static_ui_has_duplicates,
                       "callsApiExit": calls_result.status_code, "staticUiHasCallRelations": static_ui_has_calls,
                       "hotspotsApiExit": hotspots_api.status_code, "staticUiHasHotspots": static_ui_has_hotspots,
                       "affectedApiExit": affected_api.status_code,

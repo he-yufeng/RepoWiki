@@ -76,6 +76,7 @@ export default function WikiView() {
         onRelativeImports={() => navigate(`/project/${id}/relative-imports`)}
         onInheritance={() => navigate(`/project/${id}/inheritance`)}
         onComplexity={() => navigate(`/project/${id}/complexity`)}
+        onDuplicates={() => navigate(`/project/${id}/duplicates`)}
       />
 
       {/* main content */}
