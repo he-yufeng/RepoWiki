@@ -175,15 +175,27 @@ class IgnoreRules:
 
 
 def _matches_ignore_pattern(pattern: str, rel_path: str, *, is_dir: bool) -> bool:
-    dir_pattern = pattern.endswith("/")
-    pattern = pattern.strip("/")
+    """match one path the way git does; files below an ignored dir are never walked."""
+    if pattern.endswith("/") and not is_dir:
+        return False
+    pattern = pattern.rstrip("/")
     if not pattern:
         return False
-    if dir_pattern:
-        return is_dir and (rel_path == pattern or rel_path.startswith(pattern + "/"))
-    if "/" in pattern:
-        return fnmatch(rel_path, pattern) or rel_path.startswith(pattern.rstrip("*") + "/")
-    return any(fnmatch(part, pattern) for part in rel_path.split("/"))
+    if "/" not in pattern:
+        return fnmatch(rel_path.rsplit("/", 1)[-1], pattern)
+    # any other slash ties the pattern to the root
+    return _match_segments(pattern.lstrip("/").split("/"), rel_path.split("/"))
+
+
+def _match_segments(pattern: list[str], parts: list[str]) -> bool:
+    if not pattern:
+        return not parts
+    head, rest = pattern[0], pattern[1:]
+    if head == "**":
+        if not rest:
+            return bool(parts)
+        return any(_match_segments(rest, parts[i:]) for i in range(len(parts)))
+    return bool(parts) and fnmatch(parts[0], head) and _match_segments(rest, parts[1:])
 
 
 def _is_sensitive_name(path: Path) -> bool:
