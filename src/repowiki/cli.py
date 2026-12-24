@@ -483,6 +483,47 @@ def complexity_report(repo: str, fmt: str, min_complexity: int, limit: int):
     click.echo("Decision-point count per function, not a maintainability score.")
 
 
+@cli.command(name="duplicates")
+@click.argument("repo", type=click.Path(exists=True, file_okay=False))
+@click.option("--format", "fmt", type=click.Choice(["text", "json"]), default="text", show_default=True)
+@click.option("--min-lines", type=int, default=4, show_default=True)
+@click.option("--limit", type=int, default=50, show_default=True)
+def duplicate_report(repo: str, fmt: str, min_lines: int, limit: int):
+    """Find identical Python function bodies shared by at least two files."""
+    import json
+
+    from repowiki.core.duplicates import build_duplicate_report, serialize_duplicates
+    from repowiki.core.models import ProjectContext, ScanReport
+    from repowiki.core.scanner import scan_directory
+
+    if min_lines < 1:
+        raise click.UsageError("--min-lines must be greater than zero")
+    if limit < 1:
+        raise click.UsageError("--limit must be greater than zero")
+    scan_report = ScanReport()
+    files = scan_directory(repo, report=scan_report)
+    report = build_duplicate_report(ProjectContext(name=repo, root=repo, files=files))
+    payload = serialize_duplicates(report, repo, min_lines=min_lines, limit=limit)
+    if scan_report.partial:
+        payload["partial_coverage"] = scan_report.summary_line()
+        click.echo(f"Partial coverage: {scan_report.summary_line()}", err=True)
+    if payload["parse_errors"]:
+        click.echo(f"Parse errors: {len(payload['parse_errors'])} file(s) skipped.", err=True)
+    if fmt == "json":
+        click.echo(json.dumps(payload, ensure_ascii=False))
+        return
+
+    total = payload["counts"]["duplicate_groups"]
+    click.echo(f"{len(payload['groups'])} duplicate group(s) shown ({total} matched):")
+    for group in payload["groups"]:
+        click.echo(f"  {group['fingerprint']}  {group['lines']} compared line(s)")
+        for entry in group["occurrences"]:
+            click.echo(f"    {entry['path']}:{entry['line']} {entry['qualified_name']}")
+    if not payload["groups"]:
+        click.echo("  none")
+    click.echo("Exact AST bodies without docstrings; review before refactoring.")
+
+
 @cli.command(name="unused-imports")
 @click.argument("repo", type=click.Path(exists=True, file_okay=False))
 @click.option(

@@ -541,6 +541,48 @@ export async function getComplexity(projectId: string): Promise<ComplexityRespon
   return res.json();
 }
 
+export interface DuplicateOccurrence {
+  path: string;
+  name: string;
+  qualified_name: string;
+  kind: string;
+  signature: string;
+  line: number;
+  end_line: number;
+  is_async: boolean;
+}
+
+export interface DuplicateGroup {
+  fingerprint: string;
+  lines: number;
+  is_async: boolean;
+  occurrences: DuplicateOccurrence[];
+}
+
+export interface DuplicatesResponse {
+  root: string;
+  counts: {
+    python_files: number;
+    functions: number;
+    duplicate_groups: number;
+    duplicated_functions: number;
+    parse_errors: number;
+    matched?: number;
+    reported?: number;
+  };
+  groups: DuplicateGroup[];
+  parse_errors: { path: string; line: number; error: string }[];
+  notes: string;
+  truncated?: boolean;
+  partial_coverage?: string;
+  error?: string;
+}
+
+export async function getDuplicates(projectId: string): Promise<DuplicatesResponse> {
+  const res = await fetch(`${BASE}/project/${projectId}/duplicates`, { headers: getHeaders() });
+  return res.json();
+}
+
 export interface InheritanceClassEntry {
   path: string;
   name: string;
