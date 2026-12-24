@@ -50,6 +50,7 @@ def check_installed_trace(wheel):
             "core/inheritance.py",
             "core/complexity.py",
             "core/duplicates.py",
+            "core/coupling.py",
             "core/hotspots.py",
             "server/routers/wiki.py",
             "server/routers/insights.py",
@@ -366,6 +367,33 @@ def check_installed_trace(wheel):
         assert len(duplicates_cli["groups"][0]["fingerprint"]) == 12
         assert [item["qualified_name"] for item in duplicates_cli["groups"][0]["occurrences"]] == ["normalize", "clean"]
 
+        coupling_repo = Path(work) / "wheel-coupling"
+        (coupling_repo / "api").mkdir(parents=True)
+        (coupling_repo / "core").mkdir()
+        (coupling_repo / "api" / "handler.py").write_text(
+            "from core.engine import run\n", encoding="utf-8"
+        )
+        (coupling_repo / "core" / "engine.py").write_text(
+            "def run():\n    return 1\n", encoding="utf-8"
+        )
+        coupling_result = subprocess.run(
+            [str(cli), "coupling", str(coupling_repo), "--format", "json"],
+            cwd=work, env=env, capture_output=True, text=True, encoding="utf-8", check=True, timeout=20,
+        )
+        assert not coupling_result.stderr
+        coupling_cli = json.loads(coupling_result.stdout)
+        assert coupling_cli["counts"] == {"modules": 2, "files": 2, "inter_module_edges": 1}
+        assert coupling_cli["modules"] == [
+            {
+                "module": "api", "files": 1, "afferent": 0, "efferent": 1, "instability": 1.0,
+                "imports": ["core"], "imported_by": [],
+            },
+            {
+                "module": "core", "files": 1, "afferent": 1, "efferent": 0, "instability": 0.0,
+                "imports": [], "imported_by": ["api"],
+            },
+        ]
+
         affected_repo = Path(work) / "affected-fixture"
         affected_files = {
             "src/pkg/__init__.py": "",
@@ -612,6 +640,11 @@ def check_installed_trace(wheel):
             root=str(duplicates_repo),
             files=scan_directory(str(duplicates_repo)),
         )
+        coupling_context = ProjectContext(
+            name="wheel-coupling",
+            root=str(coupling_repo),
+            files=scan_directory(str(coupling_repo)),
+        )
         app_module._projects["wheel-fixture"] = {
             "info": ProjectInfo(id="wheel-fixture", name="wheel-fixture", status="done"),
             "wiki": None,
@@ -672,6 +705,12 @@ def check_installed_trace(wheel):
             "project": duplicates_context,
             "progress": [],
         }
+        app_module._projects["wheel-coupling"] = {
+            "info": ProjectInfo(id="wheel-coupling", name="wheel-coupling", status="done"),
+            "wiki": None,
+            "project": coupling_context,
+            "progress": [],
+        }
         with TestClient(app_module.create_app(static_dir=package / "server/static")) as client:
             calls_result = client.get(
                 "/api/project/wheel-fixture/calls", params={"symbol": f"{middle}:evaluate"}
@@ -691,6 +730,7 @@ def check_installed_trace(wheel):
             inheritance_api = client.get("/api/project/wheel-inheritance/inheritance")
             complexity_api = client.get("/api/project/wheel-inheritance/complexity")
             duplicates_api = client.get("/api/project/wheel-duplicates/duplicates")
+            coupling_api = client.get("/api/project/wheel-coupling/coupling")
         assert calls_result.status_code == 200
         assert calls_result.json() == {
             "symbol": f"{middle}:evaluate",
@@ -822,6 +862,13 @@ def check_installed_trace(wheel):
         assert duplicates_payload["counts"]["duplicate_groups"] == 1
         assert duplicates_payload["groups"][0]["lines"] == 4
         assert duplicates_payload["groups"][0]["occurrences"][1]["qualified_name"] == "clean"
+        assert coupling_api.status_code == 200
+        coupling_payload = coupling_api.json()
+        assert coupling_payload["root"] == "wheel-coupling"
+        assert coupling_payload["counts"] == {"modules": 2, "files": 2, "inter_module_edges": 1}
+        assert coupling_payload["modules"][0]["module"] == "api"
+        assert coupling_payload["modules"][0]["imports"] == ["core"]
+        assert coupling_payload["modules"][1]["imported_by"] == ["api"]
         app_module._projects.clear()
         static_ui_has_calls = any(
             "Call relations" in asset.read_text(encoding="utf-8", errors="ignore")
@@ -894,6 +941,11 @@ def check_installed_trace(wheel):
             for asset in (package / "server/static/assets").glob("*.js")
         )
         assert static_ui_has_duplicates
+        static_ui_has_coupling = any(
+            "Calculating module coupling..." in asset.read_text(encoding="utf-8", errors="ignore")
+            for asset in (package / "server/static/assets").glob("*.js")
+        )
+        assert static_ui_has_coupling
     print(json.dumps({"traceExit": result.returncode, "impactExit": impact.returncode,
                       "acyclicCheckExit": acyclic.returncode, "cycleCheckExit": cyclic.returncode,
                       "importCheckExit": checked.returncode, "importRulesExit": rules_result.returncode,
@@ -916,6 +968,9 @@ def check_installed_trace(wheel):
                       "duplicatesExit": duplicates_result.returncode,
                       "duplicatesApiExit": duplicates_api.status_code,
                       "staticUiHasDuplicates": static_ui_has_duplicates,
+                      "couplingExit": coupling_result.returncode,
+                      "couplingApiExit": coupling_api.status_code,
+                      "staticUiHasCoupling": static_ui_has_coupling,
                       "callsApiExit": calls_result.status_code, "staticUiHasCallRelations": static_ui_has_calls,
                       "hotspotsApiExit": hotspots_api.status_code, "staticUiHasHotspots": static_ui_has_hotspots,
                       "affectedApiExit": affected_api.status_code,

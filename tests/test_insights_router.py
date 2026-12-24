@@ -645,8 +645,14 @@ def test_coupling_route_reports_module_coupling(monkeypatch, tmp_path):
         "root": "demo",
         "counts": {"modules": 2, "files": 2, "inter_module_edges": 1},
         "modules": [
-            {"module": "api", "files": 1, "afferent": 0, "efferent": 1, "instability": 1.0},
-            {"module": "core", "files": 1, "afferent": 1, "efferent": 0, "instability": 0.0},
+            {
+                "module": "api", "files": 1, "afferent": 0, "efferent": 1, "instability": 1.0,
+                "imports": ["core"], "imported_by": [],
+            },
+            {
+                "module": "core", "files": 1, "afferent": 1, "efferent": 0, "instability": 0.0,
+                "imports": [], "imported_by": ["api"],
+            },
         ],
     }
     assert missing.status_code == 404

@@ -21,6 +21,7 @@ import RelativeImportsView from "./pages/RelativeImportsView";
 import InheritanceView from "./pages/InheritanceView";
 import ComplexityView from "./pages/ComplexityView";
 import DuplicatesView from "./pages/DuplicatesView";
+import CouplingView from "./pages/CouplingView";
 
 export default function App() {
   return (
@@ -48,6 +49,7 @@ export default function App() {
         <Route path="/project/:id/inheritance" element={<InheritanceView />} />
         <Route path="/project/:id/complexity" element={<ComplexityView />} />
         <Route path="/project/:id/duplicates" element={<DuplicatesView />} />
+        <Route path="/project/:id/coupling" element={<CouplingView />} />
       </Routes>
     </BrowserRouter>
   );

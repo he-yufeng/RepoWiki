@@ -75,7 +75,7 @@ repowiki serve ./my-project   # 可选：启动时直接加载一个项目
 - **离线符号搜索**：`repowiki symbols` 按不区分大小写的名称子串查找 Python 类、函数和类方法，给出签名和精确源码行区间。可以按类型过滤、限制条数，JSON 同时给出命中总数和是否截断，全程不调用模型。
 - **相对导入检查**：`repowiki relative-imports` 找出本地模块目标不存在的显式 Python 相对导入，给出源码行和 CI 退出码。空模块和命名空间包都能识别，不执行被检查的仓库。Web 的 Relative Imports 页面通过 `GET /api/project/{id}/relative-imports` 读取同一份报告，每行链接到源码行，并可在本地按文件、导入模块、目标、原因或行号筛选。
 - **类继承关系**：`repowiki inheritance` 列出 Python 类及其继承的被扫描类；解析同文件基类、扫描树内的显式导入和模块限定基类，其余基类留作未解析。Web 的 Class Inheritance 页面提供同一张表并链接到每个类定义。
-- **模块耦合**：`repowiki coupling` 基于已解析的 import 图报告每个模块的传入耦合（有多少个其他模块 import 它）、传出耦合（它 import 了多少个其他模块）和不稳定度 Ce / (Ca + Ce)，模块划分与 Mermaid 模块图一致。`GET /api/project/{id}/coupling` 提供同一份报告。
+- **模块耦合**：`repowiki coupling` 基于已解析的 import 图报告每个模块的传入耦合（有多少个其他模块 import 它）、传出耦合（它 import 了多少个其他模块）、不稳定度 Ce / (Ca + Ce)，以及排序后的 `imports` / `imported_by` 依赖模块名单，模块划分与 Mermaid 模块图一致。`GET /api/project/{id}/coupling` 提供同一份报告；Web 的 Module Coupling 页面展示两个方向的依赖，支持本地筛选和点击模块名跳转。
 - **函数复杂度**：`repowiki complexity` 按圈复杂度给 Python 函数和方法排序，从 1 开始，分支、循环、异常处理、布尔判断、推导式条件和非默认 match 分支都会计入。嵌套函数单独列出，不重复算进外层。`--min-complexity` 和 `--limit` 用来收窄终端报告；JSON 带函数签名和准确行号。Web 的 Function Complexity 页面通过 `GET /api/project/{id}/complexity` 读取同一份报告，每个函数都能点进源码，并可按名称、路径、签名和阈值筛选。它只是审查入口，不是可维护性评分。
 - **重复函数**：`repowiki duplicates` 报告跨文件共享的相同 Python 函数体，比较时忽略 docstring 和声明名。`--min-lines` 设定行数下限，`--limit` 限制组数；JSON 给出稳定指纹、比较行数和准确源码区间。Web 的 Duplicate Functions 页面通过 `GET /api/project/{id}/duplicates` 读取同一份报告，并可按指纹、路径、函数名或阈值在本地筛选。它只匹配完全相同的 AST 结构，重构前仍需逐组复核。
 - **知识卡片**：卡片页把每个模块压成一张卡片：一句话用途、文件数、暴露的符号与关键概念、模块内链接、最先该打开的入口文件；仓库有可用 git 历史时，还会标出提交次数最多的改动热点文件。在长文档之前先翻一遍卡片，是挑入口最快的方式。
@@ -89,7 +89,7 @@ repowiki serve ./my-project   # 可选：启动时直接加载一个项目
 - **LLM 失败也如实** — 限流、断连会自动退避重试；实在分析不出来的模块，跑完时点名警告哪些模块只拿到了占位文档，不会悄悄交付半空的 wiki。
 - **三种导出格式** — 可直接提交的 Markdown 目录、结构化 JSON，或自包含、随手能分享的 HTML 单文件（含图表）。
 - **静态站点发布**：`repowiki scan . --site` 会在 Markdown 导出目录里生成 docsify 加载页（`index.html` 和 `.nojekyll`），把目录推到 GitHub Pages 上就是一个能直接浏览的文档站。
-- **Web 查看器 + 终端问答**：三栏浏览器界面，或 `repowiki chat .` 在终端里做基于源码的问答。问答支持多轮对话：之前的问答会带进每次请求，Web 界面和 CLI 里都能追问。每个回答的来源都精确到行：CLI 在回答下方打印 `文件:起始行-结束行` 的来源尾行，Web 界面里每条引用都能点进文件查看器、直达对应行区间（`/project/<id>/file/<路径>#L120-L140` 这样的链接刷新、转发都有效）。几个零 LLM 的分析也进了 Web 界面：侧栏的 Repo Map、Diff Review、Hotspots、Affected Tests、Data Flow、Import Cycles、Test Map、Dead Code、Unused Imports、Dead Modules、Export Checks、Complexity 和 Duplicates 按钮给出的就是 CLI 打印的同一份排序地图、评审顺序、热点排行、受影响测试、类数据流、循环导入、测试导入、死代码、未使用导入、无人导入模块、导出检查、函数复杂度和重复函数报告，每一行都能点进文件查看器。从 URL 扫进来的仓库按浅克隆缓存，diff 只能引用浅历史里的提交；想 diff 任意区间就扫本地完整克隆。内置 TF-IDF 检索（无需 embedding 服务），索引按文件粒度落盘复用：对没动过的仓库第二次启动直接热启动，改几个文件也只重建这几个文件的分块，不再全量重扫。索引之上还有一层模块卡片通道：分析器写出的卡片带着原始代码没有的自然语言词汇，换种说法提问、和代码零词面重叠时也能借卡片摸到正确的文件；卡片只补漏，不会把直接命中的结果挤出列表。
+- **Web 查看器 + 终端问答**：三栏浏览器界面，或 `repowiki chat .` 在终端里做基于源码的问答。问答支持多轮对话：之前的问答会带进每次请求，Web 界面和 CLI 里都能追问。每个回答的来源都精确到行：CLI 在回答下方打印 `文件:起始行-结束行` 的来源尾行，Web 界面里每条引用都能点进文件查看器、直达对应行区间（`/project/<id>/file/<路径>#L120-L140` 这样的链接刷新、转发都有效）。几个零 LLM 的分析也进了 Web 界面：侧栏的 Repo Map、Diff Review、Hotspots、Affected Tests、Data Flow、Import Cycles、Test Map、Dead Code、Unused Imports、Dead Modules、Export Checks、Complexity、Duplicates 和 Coupling 按钮给出的就是 CLI 打印的同一份排序地图、评审顺序、热点排行、受影响测试、类数据流、循环导入、测试导入、死代码、未使用导入、无人导入模块、导出检查、函数复杂度、重复函数和模块耦合报告，每一行都能点进文件查看器。从 URL 扫进来的仓库按浅克隆缓存，diff 只能引用浅历史里的提交；想 diff 任意区间就扫本地完整克隆。内置 TF-IDF 检索（无需 embedding 服务），索引按文件粒度落盘复用：对没动过的仓库第二次启动直接热启动，改几个文件也只重建这几个文件的分块，不再全量重扫。索引之上还有一层模块卡片通道：分析器写出的卡片带着原始代码没有的自然语言词汇，换种说法提问、和代码零词面重叠时也能借卡片摸到正确的文件；卡片只补漏，不会把直接命中的结果挤出列表。
 - **CLI 优先** — 不需要 Docker、数据库或浏览器。
 
 ```bash
@@ -306,7 +306,7 @@ repowiki coupling .
 repowiki coupling . --format json
 ```
 
-`coupling` 把扫描到的文件划成与 Mermaid 模块图相同的模块：`src`、`lib`、`pkg`、`internal`、`app` 下的路径取下一级目录，其他路径取第一级目录，顶层文件归入 `root`。`afferent`（Ca）统计有多少个不同的其他模块 import 本模块，`efferent`（Ce）统计本模块 import 了多少个不同的其他模块，`instability` 为 Ce / (Ca + Ce)，没有跨模块连边时为 0。两个模块之间即使有多条文件级 import 也只算一条依赖。JSON 包含 `root`、`counts`（`modules`、`files`、`inter_module_edges`）和 `modules` 数组，每项有 `module`、`files`、`afferent`、`efferent`、`instability`，按不稳定度从高到低排序，再按传入耦合和名称排序。`GET /api/project/{id}/coupling` 提供同一份报告。只读取已解析的静态 import 图。
+`coupling` 把扫描到的文件划成与 Mermaid 模块图相同的模块：`src`、`lib`、`pkg`、`internal`、`app` 下的路径取下一级目录，其他路径取第一级目录，顶层文件归入 `root`。`afferent`（Ca）统计有多少个不同的其他模块 import 本模块，`efferent`（Ce）统计本模块 import 了多少个不同的其他模块，`instability` 为 Ce / (Ca + Ce)，没有跨模块连边时为 0。两个模块之间即使有多条文件级 import 也只算一条依赖。JSON 包含 `root`、`counts`（`modules`、`files`、`inter_module_edges`）和 `modules` 数组，每项有 `module`、`files`、`afferent`、`efferent`、`instability` 以及排序后的 `imports` / `imported_by` 模块名单，按不稳定度从高到低排序，再按传入耦合和名称排序。`GET /api/project/{id}/coupling` 提供同一份报告。Web 的 Module Coupling 页面读取这个接口，列出每个模块的传出与传入依赖，支持按模块名或依赖名筛选和不稳定度下限过滤。只读取已解析的静态 import 图。
 
 
 ### 按决策点给函数排序
