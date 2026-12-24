@@ -612,3 +612,29 @@ export async function getInheritance(projectId: string): Promise<InheritanceResp
   const res = await fetch(`${BASE}/project/${projectId}/inheritance`, { headers: getHeaders() });
   return res.json();
 }
+
+export interface CouplingModuleEntry {
+  module: string;
+  files: number;
+  afferent: number;
+  efferent: number;
+  instability: number;
+  imports: string[];
+  imported_by: string[];
+}
+
+export interface CouplingResponse {
+  root: string;
+  counts: {
+    modules: number;
+    files: number;
+    inter_module_edges: number;
+  };
+  modules: CouplingModuleEntry[];
+  error?: string;
+}
+
+export async function getCoupling(projectId: string): Promise<CouplingResponse> {
+  const res = await fetch(`${BASE}/project/${projectId}/coupling`, { headers: getHeaders() });
+  return res.json();
+}

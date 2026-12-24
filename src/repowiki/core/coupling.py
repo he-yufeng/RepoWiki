@@ -22,6 +22,7 @@ class ModuleCoupling:
     `efferent` is the number of distinct other modules it imports.
     `instability` is Ce / (Ca + Ce), or 0.0 for a module with no external
     edges, so a stable core sits near 0 and a volatile edge sits near 1.
+    `imports` and `imported_by` name those distinct modules, sorted.
     """
 
     module: str
@@ -29,6 +30,8 @@ class ModuleCoupling:
     afferent: int
     efferent: int
     instability: float
+    imports: list[str] = field(default_factory=list)
+    imported_by: list[str] = field(default_factory=list)
 
 
 @dataclass
@@ -60,9 +63,13 @@ def build_coupling_report(root: str, graph: DependencyGraph) -> CouplingReport:
 
     afferent = dict.fromkeys(module_files, 0)
     efferent = dict.fromkeys(module_files, 0)
+    imports: dict[str, set[str]] = {module: set() for module in module_files}
+    imported_by: dict[str, set[str]] = {module: set() for module in module_files}
     for source, target in module_edges:
         efferent[source] += 1
         afferent[target] += 1
+        imports[source].add(target)
+        imported_by[target].add(source)
 
     modules: list[ModuleCoupling] = []
     for module, count in module_files.items():
@@ -76,6 +83,8 @@ def build_coupling_report(root: str, graph: DependencyGraph) -> CouplingReport:
                 afferent=ca,
                 efferent=ce,
                 instability=ce / total if total else 0.0,
+                imports=sorted(imports[module]),
+                imported_by=sorted(imported_by[module]),
             )
         )
     modules.sort(key=lambda entry: (-entry.instability, -entry.afferent, entry.module))
@@ -103,6 +112,8 @@ def serialize_coupling(report: CouplingReport) -> dict:
                 "afferent": entry.afferent,
                 "efferent": entry.efferent,
                 "instability": round(entry.instability, 4),
+                "imports": entry.imports,
+                "imported_by": entry.imported_by,
             }
             for entry in report.modules
         ],

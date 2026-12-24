@@ -45,10 +45,22 @@ def test_coupling_reports_pairs_once_and_ignores_internal_edges(tmp_path):
         "root": str(repo),
         "counts": {"modules": 4, "files": 7, "inter_module_edges": 3},
         "modules": [
-            {"module": "web", "files": 2, "afferent": 0, "efferent": 2, "instability": 1.0},
-            {"module": "api", "files": 2, "afferent": 1, "efferent": 1, "instability": 0.5},
-            {"module": "core", "files": 2, "afferent": 2, "efferent": 0, "instability": 0.0},
-            {"module": "root", "files": 1, "afferent": 0, "efferent": 0, "instability": 0.0},
+            {
+                "module": "web", "files": 2, "afferent": 0, "efferent": 2, "instability": 1.0,
+                "imports": ["api", "core"], "imported_by": [],
+            },
+            {
+                "module": "api", "files": 2, "afferent": 1, "efferent": 1, "instability": 0.5,
+                "imports": ["core"], "imported_by": ["web"],
+            },
+            {
+                "module": "core", "files": 2, "afferent": 2, "efferent": 0, "instability": 0.0,
+                "imports": [], "imported_by": ["api", "web"],
+            },
+            {
+                "module": "root", "files": 1, "afferent": 0, "efferent": 0, "instability": 0.0,
+                "imports": [], "imported_by": [],
+            },
         ],
     }
     assert _coupling(repo, "--format", "json").stdout == raw.stdout
@@ -80,12 +92,17 @@ def test_coupling_src_layout_uses_child_package_and_single_file_repo(tmp_path):
     assert set(modules) == {"pkg_a", "pkg_b"}
     assert modules["pkg_a"]["efferent"] == 1 and modules["pkg_a"]["afferent"] == 0
     assert modules["pkg_b"]["afferent"] == 1 and modules["pkg_b"]["efferent"] == 0
+    assert modules["pkg_a"]["imports"] == ["pkg_b"] and modules["pkg_a"]["imported_by"] == []
+    assert modules["pkg_b"]["imports"] == [] and modules["pkg_b"]["imported_by"] == ["pkg_a"]
 
     lonely = _repo(tmp_path / "lonely", {"only.py": "x = 1\n"})
     body = json.loads(_coupling(lonely, "--format", "json").stdout)
     assert body["counts"] == {"modules": 1, "files": 1, "inter_module_edges": 0}
     assert body["modules"] == [
-        {"module": "root", "files": 1, "afferent": 0, "efferent": 0, "instability": 0.0}
+        {
+            "module": "root", "files": 1, "afferent": 0, "efferent": 0, "instability": 0.0,
+            "imports": [], "imported_by": [],
+        }
     ]
 
 
