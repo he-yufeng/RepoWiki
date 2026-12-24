@@ -333,6 +333,22 @@ def get_exports(project_id: str):
     return serialize_exports(build_check_exports_report(project), project.name)
 
 
+@router.get("/project/{project_id}/unused-deps")
+def get_unused_deps(project_id: str, include_dev: bool = False):
+    """Declared dependencies whose imports never appear in scanned source."""
+    project, err = _project_or_404(project_id)
+    if err:
+        return err
+
+    from repowiki.core.unuseddeps import build_unused_deps_report, serialize_unused_deps
+
+    report = build_unused_deps_report(project, include_dev=include_dev)
+    payload = serialize_unused_deps(report, project.name, include_dev=include_dev)
+    if project.coverage is not None and project.coverage.partial:
+        payload["partial_coverage"] = project.coverage.summary_line()
+    return payload
+
+
 @router.get("/project/{project_id}/relative-imports")
 def get_relative_imports(project_id: str):
     """unresolved explicit Python relative imports, the same as `repowiki relative-imports`."""

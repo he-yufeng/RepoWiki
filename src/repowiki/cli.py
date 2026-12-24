@@ -594,6 +594,88 @@ def unused_imports_report(repo: str, fmt: str, check: bool):
         click.get_current_context().exit(2)
 
 
+@cli.command(name="unused-deps")
+@click.argument("repo", type=click.Path(exists=True, file_okay=False))
+@click.option(
+    "--format",
+    "fmt",
+    type=click.Choice(["text", "json"]),
+    default="text",
+    show_default=True,
+)
+@click.option(
+    "--include-dev",
+    is_flag=True,
+    help="Also check dev dependencies, optional-dependencies and requirements-dev files.",
+)
+@click.option(
+    "--check",
+    is_flag=True,
+    help="Exit 1 for unused dependency candidates, or 2 for incomplete analysis with none found.",
+)
+def unused_deps_report(repo: str, fmt: str, include_dev: bool, check: bool):
+    """List declared PyPI/npm dependencies that scanned source never imports."""
+    import json
+
+    from repowiki.core.models import ProjectContext, ScanReport
+    from repowiki.core.scanner import scan_directory
+    from repowiki.core.unuseddeps import build_unused_deps_report, serialize_unused_deps
+
+    scan_report = ScanReport()
+    files = scan_directory(repo, report=scan_report)
+    report = build_unused_deps_report(
+        ProjectContext(name=repo, root=repo, files=files), include_dev=include_dev
+    )
+
+    partial = []
+    if scan_report.partial:
+        partial.append(scan_report.summary_line())
+        click.echo(f"Partial coverage: {scan_report.summary_line()}", err=True)
+    for error in report.errors:
+        click.echo(f"Parse skipped {error['path']} ({error['kind']}): {error['error']}", err=True)
+    if report.errors:
+        partial.append(f"{len(report.errors)} file(s) could not be parsed")
+
+    payload = serialize_unused_deps(report, repo, include_dev=include_dev)
+    if partial:
+        payload["partial_coverage"] = "; ".join(partial)
+    if fmt == "json":
+        click.echo(json.dumps(payload, ensure_ascii=False))
+    else:
+        counts = payload["counts"]
+        if payload["unused"]:
+            click.echo(
+                f"{counts['unused']} declared dependency candidate(s) never imported "
+                f"across {counts['manifests']} manifest(s) "
+                f"({counts['considered']} considered of {counts['declared']} declared; "
+                f"{counts['python_files']} Python file(s), {counts['js_files']} JS/TS file(s)):"
+            )
+            for item in payload["unused"]:
+                click.echo(
+                    f"  {item['manifest']} [{item['group']}] {item['name']}  ({item['requirement']})"
+                )
+        else:
+            click.echo(
+                f"No unused dependencies in {counts['considered']} considered declaration(s) "
+                f"across {counts['manifests']} manifest(s) "
+                f"({counts['python_files']} Python file(s), {counts['js_files']} JS/TS file(s))."
+            )
+        if payload["errors"]:
+            click.echo(
+                "Could not parse: "
+                + ", ".join(f"{item['path']} ({item['kind']})" for item in payload["errors"])
+            )
+        click.echo(
+            "Static import scan only; dynamic imports, plugin entry points, type packages and "
+            "build-time configs are not modelled. Inspect each candidate before removing it."
+        )
+
+    if check and payload["unused"]:
+        click.get_current_context().exit(1)
+    if check and partial:
+        click.get_current_context().exit(2)
+
+
 @cli.command(name="check-exports")
 @click.argument("repo", type=click.Path(exists=True, file_okay=False))
 @click.option(
