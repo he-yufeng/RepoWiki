@@ -433,6 +433,37 @@ export async function getUnusedImports(projectId: string): Promise<UnusedImports
   return res.json();
 }
 
+export interface UnusedDependencyEntry {
+  name: string;
+  manifest: string;
+  group: string;
+  requirement: string;
+}
+
+export interface UnusedDepsResponse {
+  root: string;
+  include_dev: boolean;
+  unused: UnusedDependencyEntry[];
+  counts: {
+    manifests: number;
+    declared: number;
+    considered: number;
+    unused: number;
+    python_files: number;
+    js_files: number;
+    errors: number;
+  };
+  errors: { path: string; kind: string; error: string }[];
+  partial_coverage?: string;
+  error?: string;
+}
+
+export async function getUnusedDeps(projectId: string, includeDev = false): Promise<UnusedDepsResponse> {
+  const query = includeDev ? "?include_dev=true" : "";
+  const res = await fetch(`${BASE}/project/${projectId}/unused-deps${query}`, { headers: getHeaders() });
+  return res.json();
+}
+
 export interface DeadModulesResponse {
   root: string;
   candidates: string[];
