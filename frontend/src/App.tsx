@@ -16,6 +16,7 @@ import TestMapView from "./pages/TestMapView";
 import DeadCodeView from "./pages/DeadCodeView";
 import UnusedImportsView from "./pages/UnusedImportsView";
 import UnusedDepsView from "./pages/UnusedDepsView";
+import EnvVarsView from "./pages/EnvVarsView";
 import DeadModulesView from "./pages/DeadModulesView";
 import ExportsView from "./pages/ExportsView";
 import RelativeImportsView from "./pages/RelativeImportsView";
@@ -45,6 +46,7 @@ export default function App() {
         <Route path="/project/:id/dead-code" element={<DeadCodeView />} />
         <Route path="/project/:id/unused-imports" element={<UnusedImportsView />} />
         <Route path="/project/:id/unused-deps" element={<UnusedDepsView />} />
+        <Route path="/project/:id/env-vars" element={<EnvVarsView />} />
         <Route path="/project/:id/dead-modules" element={<DeadModulesView />} />
         <Route path="/project/:id/exports" element={<ExportsView />} />
         <Route path="/project/:id/relative-imports" element={<RelativeImportsView />} />

@@ -676,6 +676,100 @@ def unused_deps_report(repo: str, fmt: str, include_dev: bool, check: bool):
         click.get_current_context().exit(2)
 
 
+@cli.command(name="env-vars")
+@click.argument("repo", type=click.Path(exists=True, file_okay=False))
+@click.option(
+    "--format",
+    "fmt",
+    type=click.Choice(["text", "json"]),
+    default="text",
+    show_default=True,
+)
+@click.option(
+    "--declared",
+    "declared_file",
+    type=click.Path(exists=True, dir_okay=False),
+    help="Dotenv-style variable file or one-name-per-line list to compare against.",
+)
+@click.option(
+    "--check",
+    is_flag=True,
+    help="With --declared, exit 1 for undeclared reads, or 2 for incomplete analysis with none found.",
+)
+def env_vars_report(repo: str, fmt: str, declared_file: str | None, check: bool):
+    """List literal environment-variable reads in Python and JS/TS source."""
+    import json
+
+    from repowiki.core.envvars import (
+        build_env_vars_report,
+        read_declared_file,
+        serialize_env_vars,
+    )
+    from repowiki.core.models import ProjectContext, ScanReport
+    from repowiki.core.scanner import scan_directory
+
+    if check and declared_file is None:
+        raise click.UsageError("--check requires --declared")
+
+    scan_report = ScanReport()
+    files = scan_directory(repo, report=scan_report)
+    report = build_env_vars_report(ProjectContext(name=repo, root=repo, files=files))
+
+    partial = []
+    if scan_report.partial:
+        partial.append(scan_report.summary_line())
+        click.echo(f"Partial coverage: {scan_report.summary_line()}", err=True)
+    for error in report.parse_errors:
+        click.echo(f"Parse skipped {error['path']}: {error['error']}", err=True)
+    if report.parse_errors:
+        partial.append(f"{len(report.parse_errors)} file(s) could not be parsed")
+
+    declared = read_declared_file(declared_file) if declared_file else None
+    payload = serialize_env_vars(report, repo, declared=declared)
+    if partial:
+        payload["partial_coverage"] = "; ".join(partial)
+    if fmt == "json":
+        click.echo(json.dumps(payload, ensure_ascii=False))
+    else:
+        counts = payload["counts"]
+        if payload["variables"]:
+            click.echo(
+                f"{counts['variables']} environment variable(s) read across "
+                f"{counts['usages']} usage(s) in {counts['python_files']} Python file(s) "
+                f"and {counts['js_files']} JS/TS file(s):"
+            )
+            for item in payload["variables"]:
+                click.echo(f"  {item['name']}")
+                for usage in item["usages"]:
+                    click.echo(f"    {usage['path']}:{usage['line']}  [{usage['language']}] {usage['source']}")
+        else:
+            click.echo(
+                f"No environment variable reads found in {counts['python_files']} Python file(s) "
+                f"and {counts['js_files']} JS/TS file(s)."
+            )
+        if counts.get("dynamic_reads"):
+            click.echo(f"Dynamic reads skipped: {counts['dynamic_reads']}")
+        if declared is not None:
+            if payload["undeclared"]:
+                click.echo("Undeclared: " + ", ".join(payload["undeclared"]))
+            else:
+                click.echo(f"All {counts['variables']} read variable(s) are declared.")
+        if payload["parse_errors"]:
+            click.echo(
+                "Could not parse: " + ", ".join(item["path"] for item in payload["parse_errors"])
+            )
+        click.echo(
+            "Static literal reads only; dynamic names, computed access and JS/TS comments or "
+            "strings are not resolved."
+        )
+
+    if check:
+        if payload["undeclared"]:
+            click.get_current_context().exit(1)
+        if partial:
+            click.get_current_context().exit(2)
+
+
 @cli.command(name="check-exports")
 @click.argument("repo", type=click.Path(exists=True, file_okay=False))
 @click.option(

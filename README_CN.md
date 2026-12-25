@@ -68,6 +68,7 @@ repowiki serve ./my-project   # 可选：启动时直接加载一个项目
 - **未使用导入候选**：`repowiki unused-imports` 找出普通 Python 模块里导入后在同一文件中从未作为名字被读取的绑定。别名和带点导入按实际本地名统计；字符串字面量保守地算作使用，因为前向标注可能只在字符串里引用导入名。包的 `__init__.py`、含 `from ... import *` 的模块、`__future__` 导入和 `try` 块内的导入都会跳过并计入 `skipped_files`，避免重导出和可选依赖刷屏。`--format json` 给出每项候选的路径、绑定名、原语句、类型和行号；`--check` 发现候选项退出 1，扫描不完整或跳过/解析失败但没有候选时退出 2。Web 的 Unused Imports 页面通过 `GET /api/project/{id}/unused-imports` 读取同一份报告，每行链接到源码行，并可在本地按文件、绑定、语句或类型筛选。导入遮蔽和动态导入不在静态模型内，删导入前请逐条检查。
 - **导出检查**：`repowiki check-exports` 解析 Python 模块里的字面量 `__all__`（列表、元组、集合或字符串拼接），报告列出了却没有对应模块级绑定的名字。函数、类、赋值、类型标注赋值、模块级 `if`/`try` 块里的赋值以及导入（含重导出）都算已定义；动态 `__all__` 表达式会跳过并计数。`--format json` 给出每项违规的路径、名字和行号；`--check` 发现违规退出 1，扫描不完整但没有违规时退出 2，`GET /api/project/{id}/exports` 返回同一份报告。Web 的 Export Checks 页面通过该接口读取同一份报告，每行链接到源码行，并可在本地按路径或导出名筛选。运行期 star import 和动态 `getattr` 不在静态模型内。
 - **未使用依赖候选**：`repowiki unused-deps` 读取 `pyproject.toml` 的 project 依赖、`requirements*.txt` 和 `package.json` 的运行时依赖，报告已声明但扫描到的 Python AST 导入与 JavaScript/TypeScript 导入语句都没提到的包。`--include-dev` 额外检查 optional-dependencies、devDependencies 和 requirements-dev 文件；`--format json` 给出名字、清单、分组和声明串；`--check` 发现候选退出 1，扫描不完整但没有候选时退出 2，`GET /api/project/{id}/unused-deps`（支持 `?include_dev=true`）返回同一份报告。Web 的 Unused Dependencies 页面读取该接口，提供是否包含开发/可选依赖的开关，每行链接到文件查看器，并可按包名、清单、分组或声明串本地筛选。`python-dotenv`、`pyyaml`、`pillow` 等常见 Python 分发名会映射到导入名。动态导入、插件入口、类型包和构建时配置不在静态模型内，请把结果当作待复核短名单。
+- **环境变量读取**：`repowiki env-vars` 报告 Python AST 中字面量的 `os.getenv`、`os.environ.get`、`os.environ.pop`、`os.environ.setdefault`、`os.environ[...]` 以及 `from os import ...` 别名，也报告 JS/TS 中字面量的 `process.env` 与 `import.meta.env` 读取。`--format json` 按变量分组并给出文件和逐行读取位置；`--declared FILE` 与 dotenv 风格文件或名单对照并增加 `undeclared`，`--check` 发现未声明读取退出 1，扫描不完整且没有未声明项时退出 2。`GET /api/project/{id}/env-vars` 返回同一份分组报告，Web 的 Env Vars 页面把每条读取链接到源码行，并可在本地按变量、文件、语言或来源筛选。动态名称、计算属性以及 JS/TS 注释或字符串不在静态模型内。
 - **受影响测试**：`repowiki affected-tests` 按静态导入图把改动文件映射到能到达它的测试文件。可以直接传仓库相对路径，或用 `--diff REFSPEC` 取 git 改动，`--depth` 限制跳数，支持文本和 JSON；加 `--explain` 会为每个受影响测试给出到改动文件的一条最短导入路径。中间 helper 只用于传递，结果只列测试文件；未索引的路径单独列出。Web UI 侧栏和 Diff Review 页面也能打开同样的报告。
 - **静态调用方**：`repowiki callers` 回答哪些函数调用了某个 Python 符号，沿用调用图已有的同文件、`self.` 方法和显式 import 解析规则。加 `--transitive`（可配 `--depth N`）可继续追间接调用方，结果按最短跳数稳定排序，并为每个调用方给出一条最短 witness 路径。裸函数名有歧义时要求补全路径和类名；CLI 查询使用完整图，不受 Mermaid 展示节点的裁剪预算影响。
 - **静态调用链**：`repowiki callpath` 沿同一张调用图从一个函数走到另一个函数，打印一条稳定最短路线。两端都已索引但无路时返回 `null` 而不是报错，把"没有路径"和"符号不存在"分开。它描述扫描器解析出的调用边，不代表运行时分派。
@@ -90,7 +91,7 @@ repowiki serve ./my-project   # 可选：启动时直接加载一个项目
 - **LLM 失败也如实** — 限流、断连会自动退避重试；实在分析不出来的模块，跑完时点名警告哪些模块只拿到了占位文档，不会悄悄交付半空的 wiki。
 - **三种导出格式** — 可直接提交的 Markdown 目录、结构化 JSON，或自包含、随手能分享的 HTML 单文件（含图表）。
 - **静态站点发布**：`repowiki scan . --site` 会在 Markdown 导出目录里生成 docsify 加载页（`index.html` 和 `.nojekyll`），把目录推到 GitHub Pages 上就是一个能直接浏览的文档站。
-- **Web 查看器 + 终端问答**：三栏浏览器界面，或 `repowiki chat .` 在终端里做基于源码的问答。问答支持多轮对话：之前的问答会带进每次请求，Web 界面和 CLI 里都能追问。每个回答的来源都精确到行：CLI 在回答下方打印 `文件:起始行-结束行` 的来源尾行，Web 界面里每条引用都能点进文件查看器、直达对应行区间（`/project/<id>/file/<路径>#L120-L140` 这样的链接刷新、转发都有效）。几个零 LLM 的分析也进了 Web 界面：侧栏的 Repo Map、Diff Review、Hotspots、Affected Tests、Data Flow、Import Cycles、Test Map、Dead Code、Unused Imports、Unused Deps、Dead Modules、Export Checks、Complexity、Duplicates 和 Coupling 按钮给出的就是 CLI 打印的同一份排序地图、评审顺序、热点排行、受影响测试、类数据流、循环导入、测试导入、死代码、未使用导入、未使用依赖、无人导入模块、导出检查、函数复杂度、重复函数和模块耦合报告，每一行都能点进文件查看器。从 URL 扫进来的仓库按浅克隆缓存，diff 只能引用浅历史里的提交；想 diff 任意区间就扫本地完整克隆。内置 TF-IDF 检索（无需 embedding 服务），索引按文件粒度落盘复用：对没动过的仓库第二次启动直接热启动，改几个文件也只重建这几个文件的分块，不再全量重扫。索引之上还有一层模块卡片通道：分析器写出的卡片带着原始代码没有的自然语言词汇，换种说法提问、和代码零词面重叠时也能借卡片摸到正确的文件；卡片只补漏，不会把直接命中的结果挤出列表。
+- **Web 查看器 + 终端问答**：三栏浏览器界面，或 `repowiki chat .` 在终端里做基于源码的问答。问答支持多轮对话：之前的问答会带进每次请求，Web 界面和 CLI 里都能追问。每个回答的来源都精确到行：CLI 在回答下方打印 `文件:起始行-结束行` 的来源尾行，Web 界面里每条引用都能点进文件查看器、直达对应行区间（`/project/<id>/file/<路径>#L120-L140` 这样的链接刷新、转发都有效）。几个零 LLM 的分析也进了 Web 界面：侧栏的 Repo Map、Diff Review、Hotspots、Affected Tests、Data Flow、Import Cycles、Test Map、Dead Code、Unused Imports、Unused Deps、Env Vars、Dead Modules、Export Checks、Complexity、Duplicates 和 Coupling 按钮给出的就是 CLI 打印的同一份排序地图、评审顺序、热点排行、受影响测试、类数据流、循环导入、测试导入、死代码、未使用导入、未使用依赖、环境变量、无人导入模块、导出检查、函数复杂度、重复函数和模块耦合报告，每一行都能点进文件查看器。从 URL 扫进来的仓库按浅克隆缓存，diff 只能引用浅历史里的提交；想 diff 任意区间就扫本地完整克隆。内置 TF-IDF 检索（无需 embedding 服务），索引按文件粒度落盘复用：对没动过的仓库第二次启动直接热启动，改几个文件也只重建这几个文件的分块，不再全量重扫。索引之上还有一层模块卡片通道：分析器写出的卡片带着原始代码没有的自然语言词汇，换种说法提问、和代码零词面重叠时也能借卡片摸到正确的文件；卡片只补漏，不会把直接命中的结果挤出列表。
 - **CLI 优先** — 不需要 Docker、数据库或浏览器。
 
 ```bash
@@ -116,6 +117,8 @@ repowiki unused-imports . --format json # 导入后没有静态名字读取的�
 repowiki unused-imports . --check       # 给 CI 返回未使用导入退出码
 repowiki unused-deps . --format json    # 声明了但从未被导入的依赖
 repowiki unused-deps . --include-dev --check # 连同开发/可选依赖一起检查
+repowiki env-vars . --format json       # Python 与 JS/TS 读取的环境变量
+repowiki env-vars . --declared .env.example --check # 给 CI 检查未声明读取
 repowiki check-exports . --format json # 字面量 __all__ 里模块未定义的名字
 repowiki check-exports . --check       # 给 CI 返回未定义导出退出码
 repowiki inheritance . --format json   # Python 类及其被扫描的基类
@@ -292,6 +295,15 @@ repowiki unused-deps . --include-dev --check
 ```
 
 `unused-deps` 不执行项目，只读依赖声明：`pyproject.toml` 的 `[project].dependencies` 与 `[project.optional-dependencies]`、所有 `requirements*.txt`（以及 `requirements/*.txt`），以及 `package.json` 的 `dependencies`、`devDependencies`、`peerDependencies` 和 `optionalDependencies`。默认检查运行时分组；`--include-dev` 再加上可选依赖、devDependencies，以及文件名含 dev、test、lint、doc 或 ci 的 requirements 文件。Python 导入来自 AST（含 `try` 块内的导入），JavaScript/TypeScript 的包名来自静态 import、export-from、require 和动态 import 语句；相对路径和 Node 内置模块会忽略。JSON 包含 `root`、`include_dev`、`unused` 条目（`name`、`manifest`、`group`、`requirement`）、`counts`（`manifests`、`declared`、`considered`、`unused`、`python_files`、`js_files`、`errors`），以及标为 `manifest` 或 `source` 的 `errors`。内置小映射表把 `python-dotenv` 映射到 `dotenv`、`pyyaml` 到 `yaml`、`pillow` 到 `PIL`、`beautifulsoup4` 到 `bs4`、`scikit-learn` 到 `sklearn` 等常见分发名。`GET /api/project/{id}/unused-deps` 返回同一份报告并支持 `include_dev=true`。Web 的 Unused Dependencies 页面读取该接口，提供是否包含开发/可选依赖的开关，每行链接到文件查看器，并可按包名、清单、分组或声明串本地筛选。`--check` 下发现候选退出 `1`；扫描不完整或解析失败但没有候选时退出 `2`。动态导入、插件入口、类型包和构建时配置不在静态模型内，删除依赖前请逐条检查。
+
+### 查看环境变量读取
+
+```bash
+repowiki env-vars . --format json
+repowiki env-vars . --declared .env.example --check
+```
+
+`env-vars` 不运行项目，只收集静态的环境变量字面量读取。Python AST 覆盖 `os.getenv`、`os.environ.get`、`os.environ.pop`、`os.environ.setdefault`、`os.environ[...]` 及从 `os` 导入的别名；JS/TS 规则覆盖 `process.env.NAME`、方括号形式 `process.env["NAME"]`、`import.meta.env.NAME` 及其方括号形式。JSON 按变量分组，给出排序后的文件和逐行读取位置（`path`、`line`、`language`、`source`），计数包含 `python_files`、`js_files`、`variables`、`usages`、`dynamic_reads` 和 `parse_errors`。`--declared FILE` 读取 dotenv 风格文件或每行一个名字的名单，增加 `declared` 与 `undeclared`；配合 `--check` 时发现未声明读取退出 `1`，扫描不完整或解析失败但没有未声明项退出 `2`。`GET /api/project/{id}/env-vars` 返回同一份报告，Web 的 Env Vars 页面把每条读取链接到文件查看器，并可按变量、文件、语言或来源本地筛选。动态名称、计算属性和 JS/TS 注释或字符串不在静态模型内，命中项请当作待复核短名单。
 
 ### 检查 Python 的 `__all__` 导出
 
