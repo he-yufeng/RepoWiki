@@ -669,3 +669,37 @@ export async function getCoupling(projectId: string): Promise<CouplingResponse> 
   const res = await fetch(`${BASE}/project/${projectId}/coupling`, { headers: getHeaders() });
   return res.json();
 }
+
+export interface EnvVarUsage {
+  path: string;
+  line: number;
+  language: string;
+  source: string;
+}
+
+export interface EnvVarEntry {
+  name: string;
+  files: string[];
+  usages: EnvVarUsage[];
+}
+
+export interface EnvVarsResponse {
+  root: string;
+  variables: EnvVarEntry[];
+  counts: {
+    python_files: number;
+    js_files: number;
+    variables: number;
+    usages: number;
+    dynamic_reads: number;
+    parse_errors: number;
+  };
+  parse_errors: { path: string; error: string }[];
+  partial_coverage?: string;
+  error?: string;
+}
+
+export async function getEnvVars(projectId: string): Promise<EnvVarsResponse> {
+  const res = await fetch(`${BASE}/project/${projectId}/env-vars`, { headers: getHeaders() });
+  return res.json();
+}

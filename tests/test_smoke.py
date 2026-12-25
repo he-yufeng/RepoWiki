@@ -51,6 +51,7 @@ def check_installed_trace(wheel):
             "core/complexity.py",
             "core/duplicates.py",
             "core/coupling.py",
+            "core/envvars.py",
             "core/hotspots.py",
             "server/routers/wiki.py",
             "server/routers/insights.py",
@@ -393,6 +394,19 @@ def check_installed_trace(wheel):
                 "imports": [], "imported_by": ["api"],
             },
         ]
+
+        env_repo = Path(work) / "wheel-env-vars"
+        env_repo.mkdir()
+        (env_repo / "app.py").write_text('import os\nos.getenv("WHEEL_ENV")\n', encoding="utf-8")
+        env_result = subprocess.run(
+            [str(cli), "env-vars", str(env_repo), "--format", "json"],
+            cwd=work, env=env, capture_output=True, text=True, encoding="utf-8", check=True, timeout=20,
+        )
+        assert not env_result.stderr
+        env_cli = json.loads(env_result.stdout)
+        assert env_cli["variables"][0]["name"] == "WHEEL_ENV"
+        assert env_cli["variables"][0]["usages"][0]["line"] == 2
+        assert env_cli["counts"]["variables"] == 1
 
         affected_repo = Path(work) / "affected-fixture"
         affected_files = {

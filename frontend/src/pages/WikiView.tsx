@@ -72,6 +72,7 @@ export default function WikiView() {
         onDeadCode={() => navigate(`/project/${id}/dead-code`)}
         onUnusedImports={() => navigate(`/project/${id}/unused-imports`)}
         onUnusedDeps={() => navigate(`/project/${id}/unused-deps`)}
+        onEnvVars={() => navigate(`/project/${id}/env-vars`)}
         onDeadModules={() => navigate(`/project/${id}/dead-modules`)}
         onExports={() => navigate(`/project/${id}/exports`)}
         onRelativeImports={() => navigate(`/project/${id}/relative-imports`)}

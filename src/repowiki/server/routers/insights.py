@@ -349,6 +349,22 @@ def get_unused_deps(project_id: str, include_dev: bool = False):
     return payload
 
 
+@router.get("/project/{project_id}/env-vars")
+def get_env_vars(project_id: str):
+    """Literal environment-variable reads, the same as `repowiki env-vars`."""
+    project, err = _project_or_404(project_id)
+    if err:
+        return err
+
+    from repowiki.core.envvars import build_env_vars_report, serialize_env_vars
+
+    report = build_env_vars_report(project)
+    payload = serialize_env_vars(report, project.name)
+    if project.coverage is not None and project.coverage.partial:
+        payload["partial_coverage"] = project.coverage.summary_line()
+    return payload
+
+
 @router.get("/project/{project_id}/relative-imports")
 def get_relative_imports(project_id: str):
     """unresolved explicit Python relative imports, the same as `repowiki relative-imports`."""
