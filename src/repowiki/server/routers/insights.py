@@ -107,6 +107,49 @@ def get_hotspots(
     return payload
 
 
+@router.get("/project/{project_id}/owners")
+def get_owners(
+    project_id: str,
+    limit: int = 20,
+    per_file: int = 3,
+    since: str | None = None,
+):
+    """Git commit authors per scanned file, the same as `repowiki owners`."""
+    project, err = _project_or_404(project_id)
+    if err:
+        return err
+    if limit < 1 or limit > 100:
+        return JSONResponse({"error": "limit must be between 1 and 100"}, status_code=400)
+    if per_file < 1 or per_file > 10:
+        return JSONResponse({"error": "per_file must be between 1 and 10"}, status_code=400)
+    since_value = None
+    if since is not None:
+        from repowiki.core.hotspots import normalize_since
+
+        try:
+            since_value = normalize_since(since)
+        except ValueError as exc:
+            return JSONResponse(
+                {"error": f"invalid since value '{since}': {exc}"}, status_code=400
+            )
+
+    from repowiki.core.owners import build_owners_report, serialize_owners
+
+    payload = serialize_owners(
+        build_owners_report(
+            project.root,
+            paths=[f.path for f in project.files],
+            since=since_value,
+            limit=limit,
+            per_file=per_file,
+        ),
+        project.name,
+    )
+    if project.coverage is not None and project.coverage.partial:
+        payload["partial_coverage"] = project.coverage.summary_line()
+    return payload
+
+
 @router.post("/project/{project_id}/diff")
 def get_diff_review(project_id: str, req: DiffRequest):
     """changed files in review order, the same analysis `repowiki diff` prints."""

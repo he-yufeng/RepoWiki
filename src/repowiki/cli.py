@@ -1335,6 +1335,66 @@ def churn_hotspots(repo: str, limit: int, fmt: str, github_history: bool, since:
         )
 
 
+@cli.command(name="owners")
+@click.argument("repo", type=click.Path(exists=True, file_okay=False))
+@click.option("--limit", type=click.IntRange(min=1, max=100), default=20, show_default=True)
+@click.option("--per-file", type=click.IntRange(min=1, max=10), default=3, show_default=True)
+@click.option("--format", "fmt", type=click.Choice(["text", "json"]), default="text", show_default=True)
+@click.option(
+    "--since",
+    metavar="WINDOW",
+    help="Only count commits since YYYY-MM-DD or a day window such as 30d.",
+)
+def file_owners(repo: str, limit: int, per_file: int, fmt: str, since: str | None):
+    """Rank scanned files and authors by local commit count.
+
+    One bounded `git log` pass reads the authors of commits that touched
+    scanned files. The report is a shortlist of git commit authors for
+    finding who to ask, not CODEOWNERS; repositories without usable local
+    history return available=false. Zero LLM calls, no network.
+    """
+    import json
+
+    from repowiki.core.hotspots import normalize_since
+    from repowiki.core.owners import build_owners_report, serialize_owners
+
+    try:
+        since_value = normalize_since(since) if since is not None else None
+    except ValueError as error:
+        raise click.UsageError(f"invalid --since value {since!r}: {error}") from error
+    graph, report = _scan_import_graph(repo)
+    owners = build_owners_report(
+        repo,
+        paths=list(graph.graph.nodes),
+        since=since_value,
+        limit=limit,
+        per_file=per_file,
+    )
+    payload = serialize_owners(owners, repo)
+    if report.partial:
+        payload["partial_coverage"] = report.summary_line()
+    if fmt == "json":
+        click.echo(json.dumps(payload, ensure_ascii=False))
+        return
+
+    window = f" since {payload['since']}" if "since" in payload else ""
+    if not payload["available"]:
+        if "since" in payload:
+            click.echo(f"No commits in the requested window since {payload['since']}.")
+        else:
+            click.echo("No usable local git history for ownership.")
+        return
+    if not payload["files"]:
+        click.echo(f"No scanned files in {payload['commits']} commit(s){window}.")
+        return
+    click.echo(f"{len(payload['files'])} file(s) across {payload['commits']} commit(s){window}:")
+    for entry in payload["files"]:
+        owners_text = ", ".join(
+            f"{owner['name']} ({owner['commits']})" for owner in entry["owners"]
+        )
+        click.echo(f"  {entry['commits']:>4}  {entry['path']}  {owners_text}")
+
+
 @cli.command(name="coupling")
 @click.argument("repo", type=click.Path(exists=True, file_okay=False))
 @click.option("--format", "fmt", type=click.Choice(["text", "json"]), default="text", show_default=True)
