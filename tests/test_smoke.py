@@ -991,6 +991,12 @@ def check_installed_trace(wheel):
             for asset in (package / "server/static/assets").glob("*.js")
         )
         assert static_ui_has_coupling
+        static_ui_has_owners = any(
+            "File Owners" in asset.read_text(encoding="utf-8", errors="ignore")
+            and "Top authors" in asset.read_text(encoding="utf-8", errors="ignore")
+            for asset in (package / "server/static/assets").glob("*.js")
+        )
+        assert static_ui_has_owners
     print(json.dumps({"traceExit": result.returncode, "impactExit": impact.returncode,
                       "acyclicCheckExit": acyclic.returncode, "cycleCheckExit": cyclic.returncode,
                       "importCheckExit": checked.returncode, "importRulesExit": rules_result.returncode,
@@ -1016,6 +1022,7 @@ def check_installed_trace(wheel):
                       "couplingExit": coupling_result.returncode,
                       "couplingApiExit": coupling_api.status_code,
                       "staticUiHasCoupling": static_ui_has_coupling,
+                      "staticUiHasOwners": static_ui_has_owners,
                       "callsApiExit": calls_result.status_code, "staticUiHasCallRelations": static_ui_has_calls,
                       "hotspotsApiExit": hotspots_api.status_code, "staticUiHasHotspots": static_ui_has_hotspots,
                       "affectedApiExit": affected_api.status_code,
