@@ -9,6 +9,7 @@ import SymbolsView from "./pages/SymbolsView";
 import CallsView from "./pages/CallsView";
 import DiffView from "./pages/DiffView";
 import HotspotsView from "./pages/HotspotsView";
+import OwnersView from "./pages/OwnersView";
 import AffectedTestsView from "./pages/AffectedTestsView";
 import DataflowView from "./pages/DataflowView";
 import CyclesView from "./pages/CyclesView";
@@ -39,6 +40,7 @@ export default function App() {
         <Route path="/project/:id/calls" element={<CallsView />} />
         <Route path="/project/:id/diff" element={<DiffView />} />
         <Route path="/project/:id/hotspots" element={<HotspotsView />} />
+        <Route path="/project/:id/owners" element={<OwnersView />} />
         <Route path="/project/:id/affected-tests" element={<AffectedTestsView />} />
         <Route path="/project/:id/dataflow" element={<DataflowView />} />
         <Route path="/project/:id/cycles" element={<CyclesView />} />

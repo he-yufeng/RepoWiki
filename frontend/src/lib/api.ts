@@ -1,4 +1,5 @@
 import { hotspotsQuery } from "./hotspots.mts";
+import { ownersQuery } from "./owners.mts";
 
 const BASE = "/api";
 
@@ -185,6 +186,38 @@ export async function getHotspots(
   options: { limit?: number; since?: string; githubHistory?: boolean } = {},
 ): Promise<HotspotsReport> {
   const res = await fetch(`${BASE}/project/${projectId}/hotspots${hotspotsQuery(options)}`, {
+    headers: getHeaders(),
+  });
+  return res.json();
+}
+
+export interface OwnerCount {
+  name: string;
+  commits: number;
+}
+
+export interface FileOwnersEntry {
+  path: string;
+  commits: number;
+  owners: Array<OwnerCount & { share: number }>;
+}
+
+export interface OwnersReport {
+  root: string;
+  commits: number;
+  available: boolean;
+  authors: OwnerCount[];
+  files: FileOwnersEntry[];
+  since?: string;
+  partial_coverage?: string;
+  error?: string;
+}
+
+export async function getOwners(
+  projectId: string,
+  options: { limit?: number; perFile?: number; since?: string } = {},
+): Promise<OwnersReport> {
+  const res = await fetch(`${BASE}/project/${projectId}/owners${ownersQuery(options)}`, {
     headers: getHeaders(),
   });
   return res.json();
