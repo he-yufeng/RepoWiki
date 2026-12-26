@@ -483,6 +483,74 @@ def complexity_report(repo: str, fmt: str, min_complexity: int, limit: int):
     click.echo("Decision-point count per function, not a maintainability score.")
 
 
+@cli.command(name="docstrings")
+@click.argument("repo", type=click.Path(exists=True, file_okay=False))
+@click.option("--format", "fmt", type=click.Choice(["text", "json"]), default="text", show_default=True)
+@click.option(
+    "--check",
+    is_flag=True,
+    help="Exit 1 below --min-coverage, or 2 for incomplete analysis with coverage met.",
+)
+@click.option(
+    "--min-coverage",
+    type=int,
+    default=None,
+    help="With --check, required docstring coverage percent (0-100, default 100).",
+)
+def docstring_report(repo: str, fmt: str, check: bool, min_coverage: int | None):
+    """Report docstring coverage for public Python modules and definitions."""
+    import json
+
+    from repowiki.core.docstrings import build_docstring_report, serialize_docstrings
+    from repowiki.core.models import ProjectContext, ScanReport
+    from repowiki.core.scanner import scan_directory
+
+    if min_coverage is not None and not check:
+        raise click.UsageError("--min-coverage requires --check")
+    threshold = 100 if min_coverage is None else min_coverage
+    if check and not 0 <= threshold <= 100:
+        raise click.UsageError("--min-coverage must be between 0 and 100")
+
+    scan_report = ScanReport()
+    files = scan_directory(repo, report=scan_report)
+    report = build_docstring_report(ProjectContext(name=repo, root=repo, files=files))
+
+    partial = []
+    if scan_report.partial:
+        partial.append(scan_report.summary_line())
+        click.echo(f"Partial coverage: {scan_report.summary_line()}", err=True)
+    for error in report.parse_errors:
+        click.echo(f"Python parse skipped {error['path']}: {error['error']}", err=True)
+    if report.parse_errors:
+        partial.append(f"{len(report.parse_errors)} Python file(s) could not be parsed")
+
+    payload = serialize_docstrings(report, repo)
+    if partial:
+        payload["partial_coverage"] = "; ".join(partial)
+    if fmt == "json":
+        click.echo(json.dumps(payload, ensure_ascii=False))
+    else:
+        counts = payload["counts"]
+        percent = counts["coverage"] * 100
+        click.echo(
+            f"Docstring coverage: {percent:.1f}% ({counts['documented']} of {counts['total']} "
+            f"documented) across {counts['files_analyzed']} Python file(s):"
+        )
+        if payload["missing"]:
+            for item in payload["missing"]:
+                click.echo(f"  {item['path']}:{item['line']}  [{item['kind']}] {item['name']}")
+        else:
+            click.echo("  No missing docstrings.")
+        click.echo(payload["notes"])
+
+    if check:
+        counts = payload["counts"]
+        if counts["total"] and counts["documented"] * 100 < threshold * counts["total"]:
+            click.get_current_context().exit(1)
+        if partial:
+            click.get_current_context().exit(2)
+
+
 @cli.command(name="duplicates")
 @click.argument("repo", type=click.Path(exists=True, file_okay=False))
 @click.option("--format", "fmt", type=click.Choice(["text", "json"]), default="text", show_default=True)

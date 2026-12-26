@@ -736,3 +736,37 @@ export async function getEnvVars(projectId: string): Promise<EnvVarsResponse> {
   const res = await fetch(`${BASE}/project/${projectId}/env-vars`, { headers: getHeaders() });
   return res.json();
 }
+
+export interface MissingDocstringEntry {
+  path: string;
+  kind: string;
+  name: string;
+  line: number;
+}
+
+export interface DocstringsResponse {
+  root: string;
+  counts: {
+    python_files: number;
+    files_analyzed: number;
+    modules_documented: number;
+    modules_missing: number;
+    definitions: number;
+    definitions_documented: number;
+    total: number;
+    documented: number;
+    missing: number;
+    coverage: number;
+    parse_errors: number;
+  };
+  missing: MissingDocstringEntry[];
+  parse_errors: { path: string; line: number; error: string }[];
+  notes: string;
+  partial_coverage?: string;
+  error?: string;
+}
+
+export async function getDocstrings(projectId: string): Promise<DocstringsResponse> {
+  const res = await fetch(`${BASE}/project/${projectId}/docstrings`, { headers: getHeaders() });
+  return res.json();
+}

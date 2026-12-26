@@ -450,6 +450,27 @@ def get_complexity(project_id: str):
     return payload
 
 
+@router.get("/project/{project_id}/docstrings")
+def get_docstrings(project_id: str):
+    """Python docstring coverage, the same as `repowiki docstrings`."""
+    project, err = _project_or_404(project_id)
+    if err:
+        return err
+
+    from repowiki.core.docstrings import build_docstring_report, serialize_docstrings
+
+    report = build_docstring_report(project)
+    payload = serialize_docstrings(report, project.name)
+    partial = []
+    if project.coverage is not None and project.coverage.partial:
+        partial.append(project.coverage.summary_line())
+    if report.parse_errors:
+        partial.append(f"{len(report.parse_errors)} Python file(s) could not be parsed")
+    if partial:
+        payload["partial_coverage"] = "; ".join(partial)
+    return payload
+
+
 @router.get("/project/{project_id}/duplicates")
 def get_duplicates(project_id: str):
     """Cross-file duplicate Python function bodies, the same as `repowiki duplicates`."""
