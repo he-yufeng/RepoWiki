@@ -81,6 +81,7 @@ repowiki serve ./my-project   # 可选：启动时直接加载一个项目
 - **模块耦合**：`repowiki coupling` 基于已解析的 import 图报告每个模块的传入耦合（有多少个其他模块 import 它）、传出耦合（它 import 了多少个其他模块）、不稳定度 Ce / (Ca + Ce)，以及排序后的 `imports` / `imported_by` 依赖模块名单，模块划分与 Mermaid 模块图一致。`GET /api/project/{id}/coupling` 提供同一份报告；Web 的 Module Coupling 页面展示两个方向的依赖，支持本地筛选和点击模块名跳转。
 - **函数复杂度**：`repowiki complexity` 按圈复杂度给 Python 函数和方法排序，从 1 开始，分支、循环、异常处理、布尔判断、推导式条件和非默认 match 分支都会计入。嵌套函数单独列出，不重复算进外层。`--min-complexity` 和 `--limit` 用来收窄终端报告；JSON 带函数签名和准确行号。Web 的 Function Complexity 页面通过 `GET /api/project/{id}/complexity` 读取同一份报告，每个函数都能点进源码，并可按名称、路径、签名和阈值筛选。它只是审查入口，不是可维护性评分。
 - **重复函数**：`repowiki duplicates` 报告跨文件共享的相同 Python 函数体，比较时忽略 docstring 和声明名。`--min-lines` 设定行数下限，`--limit` 限制组数；JSON 给出稳定指纹、比较行数和准确源码区间。Web 的 Duplicate Functions 页面通过 `GET /api/project/{id}/duplicates` 读取同一份报告，并可按指纹、路径、函数名或阈值在本地筛选。它只匹配完全相同的 AST 结构，重构前仍需逐组复核。
+- **文档字符串覆盖率**：`repowiki docstrings` 静态检查 Python 模块、公开顶层函数和类以及类内公开方法是否有非空 docstring。下划线开头的名字、嵌套函数、嵌套类和非 Python 文件不计入；解析失败的文件会被报告，不会算成缺失。JSON 列出每个缺失项的路径、种类、名字和行号，并带覆盖率统计；`--check` 在覆盖率低于 `--min-coverage PERCENT`（默认 100）时退出 1，阈值通过但扫描不完整或有解析错误时退出 2。Web 的 Docstring Coverage 页面通过 `GET /api/project/{id}/docstrings` 读取同一份报告，把每项链接到文件查看器，并可按关键字和种类筛选。
 - **知识卡片**：卡片页把每个模块压成一张卡片：一句话用途、文件数、暴露的符号与关键概念、模块内链接、最先该打开的入口文件；仓库有可用 git 历史时，还会标出提交次数最多的改动热点文件。在长文档之前先翻一遍卡片，是挑入口最快的方式。
 - **增量重跑**：输出目录里的 `.repowiki-state.json` 记录每个页面由哪些输入生成，再次扫描只重新生成源码有变化的页面，并清理被删模块对应的页面；JSON 和 HTML 导出在内容没有变化时直接不写盘。加 `--full` 可强制全量重建。没变的页面连 LLM 调用都省掉：分析结果存在按内容寻址的 SQLite 缓存里（`~/.repowiki/cache.db`），小改之后重扫对没动的模块零 API 调用。想提交后自动刷新，在 `.git/hooks/post-commit` 里触发一次 `repowiki scan . --site -o docs/wiki &`，或在 CI 里 push 后跑一次——缓存保证了它足够便宜，不需要常驻监听进程。
 - **diff 的评审顺序** — `repowiki diff . main...HEAD` 把一个变更涉及的文件按真实重要性排序（仓库全局 PageRank，外加每个文件的爆炸半径：有多少文件 import 它），评审从真正要紧的地方开始读。被删文件排在最后但不会消失；`--format json` 把同一份评审顺序交给 agent。
@@ -92,7 +93,7 @@ repowiki serve ./my-project   # 可选：启动时直接加载一个项目
 - **LLM 失败也如实** — 限流、断连会自动退避重试；实在分析不出来的模块，跑完时点名警告哪些模块只拿到了占位文档，不会悄悄交付半空的 wiki。
 - **三种导出格式** — 可直接提交的 Markdown 目录、结构化 JSON，或自包含、随手能分享的 HTML 单文件（含图表）。
 - **静态站点发布**：`repowiki scan . --site` 会在 Markdown 导出目录里生成 docsify 加载页（`index.html` 和 `.nojekyll`），把目录推到 GitHub Pages 上就是一个能直接浏览的文档站。
-- **Web 查看器 + 终端问答**：三栏浏览器界面，或 `repowiki chat .` 在终端里做基于源码的问答。问答支持多轮对话：之前的问答会带进每次请求，Web 界面和 CLI 里都能追问。每个回答的来源都精确到行：CLI 在回答下方打印 `文件:起始行-结束行` 的来源尾行，Web 界面里每条引用都能点进文件查看器、直达对应行区间（`/project/<id>/file/<路径>#L120-L140` 这样的链接刷新、转发都有效）。几个零 LLM 的分析也进了 Web 界面：侧栏的 Repo Map、Diff Review、Hotspots、Affected Tests、Data Flow、Import Cycles、Test Map、Dead Code、Unused Imports、Unused Deps、Env Vars、Dead Modules、Export Checks、Complexity、Duplicates 和 Coupling 按钮给出的就是 CLI 打印的同一份排序地图、评审顺序、热点排行、受影响测试、类数据流、循环导入、测试导入、死代码、未使用导入、未使用依赖、环境变量、无人导入模块、导出检查、函数复杂度、重复函数和模块耦合报告，每一行都能点进文件查看器。从 URL 扫进来的仓库按浅克隆缓存，diff 只能引用浅历史里的提交；想 diff 任意区间就扫本地完整克隆。内置 TF-IDF 检索（无需 embedding 服务），索引按文件粒度落盘复用：对没动过的仓库第二次启动直接热启动，改几个文件也只重建这几个文件的分块，不再全量重扫。索引之上还有一层模块卡片通道：分析器写出的卡片带着原始代码没有的自然语言词汇，换种说法提问、和代码零词面重叠时也能借卡片摸到正确的文件；卡片只补漏，不会把直接命中的结果挤出列表。
+- **Web 查看器 + 终端问答**：三栏浏览器界面，或 `repowiki chat .` 在终端里做基于源码的问答。问答支持多轮对话：之前的问答会带进每次请求，Web 界面和 CLI 里都能追问。每个回答的来源都精确到行：CLI 在回答下方打印 `文件:起始行-结束行` 的来源尾行，Web 界面里每条引用都能点进文件查看器、直达对应行区间（`/project/<id>/file/<路径>#L120-L140` 这样的链接刷新、转发都有效）。几个零 LLM 的分析也进了 Web 界面：侧栏的 Repo Map、Diff Review、Hotspots、Affected Tests、Data Flow、Import Cycles、Test Map、Dead Code、Unused Imports、Unused Deps、Env Vars、Dead Modules、Export Checks、Complexity、Duplicates、Coupling 和 Docstrings 按钮给出的就是 CLI 打印的同一份排序地图、评审顺序、热点排行、受影响测试、类数据流、循环导入、测试导入、死代码、未使用导入、未使用依赖、环境变量、无人导入模块、导出检查、函数复杂度、重复函数、模块耦合和文档字符串覆盖率报告，每一行都能点进文件查看器。从 URL 扫进来的仓库按浅克隆缓存，diff 只能引用浅历史里的提交；想 diff 任意区间就扫本地完整克隆。内置 TF-IDF 检索（无需 embedding 服务），索引按文件粒度落盘复用：对没动过的仓库第二次启动直接热启动，改几个文件也只重建这几个文件的分块，不再全量重扫。索引之上还有一层模块卡片通道：分析器写出的卡片带着原始代码没有的自然语言词汇，换种说法提问、和代码零词面重叠时也能借卡片摸到正确的文件；卡片只补漏，不会把直接命中的结果挤出列表。
 - **CLI 优先** — 不需要 Docker、数据库或浏览器。
 
 ```bash
@@ -129,6 +130,8 @@ repowiki inheritance . --format json   # Python 类及其被扫描的基类
 repowiki coupling . --format json      # 模块传入/传出耦合与不稳定度
 repowiki complexity . --min-complexity 5 --format json # 按决策点数量给 Python 函数排序
 repowiki duplicates . --min-lines 4 --format json # 跨文件相同的 Python 函数体
+repowiki docstrings . --format json    # 缺少公开 Python docstring 的位置
+repowiki docstrings . --check --min-coverage 80 # CI 覆盖率阈值
 repowiki scan . --site             # 在 Markdown 导出基础上生成 GitHub Pages 加载页
 ```
 

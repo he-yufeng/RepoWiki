@@ -53,6 +53,7 @@ def check_installed_trace(wheel):
             "core/coupling.py",
             "core/envvars.py",
             "core/hotspots.py",
+            "core/docstrings.py",
             "server/routers/wiki.py",
             "server/routers/insights.py",
         ):
@@ -407,6 +408,26 @@ def check_installed_trace(wheel):
         assert env_cli["variables"][0]["name"] == "WHEEL_ENV"
         assert env_cli["variables"][0]["usages"][0]["line"] == 2
         assert env_cli["counts"]["variables"] == 1
+
+        docstrings_repo = Path(work) / "wheel-docstrings"
+        docstrings_repo.mkdir()
+        (docstrings_repo / "core.py").write_text(
+            '"""Module."""\n\n\ndef documented():\n    """Yes."""\n    return 1\n\n\ndef missing():\n    pass\n',
+            encoding="utf-8",
+        )
+        docstrings_result = subprocess.run(
+            [str(cli), "docstrings", str(docstrings_repo), "--format", "json"],
+            cwd=work, env=env, capture_output=True, text=True, encoding="utf-8", check=True, timeout=20,
+        )
+        assert not docstrings_result.stderr
+        docstrings_cli = json.loads(docstrings_result.stdout)
+        assert docstrings_cli["counts"]["missing"] == 1
+        assert docstrings_cli["missing"][0]["name"] == "missing"
+        docstrings_check = subprocess.run(
+            [str(cli), "docstrings", str(docstrings_repo), "--check", "--min-coverage", "80"],
+            cwd=work, env=env, capture_output=True, text=True, encoding="utf-8", check=False, timeout=20,
+        )
+        assert docstrings_check.returncode == 1
 
         owners_repo = Path(work) / "wheel-owners"
         owners_repo.mkdir()
@@ -997,6 +1018,12 @@ def check_installed_trace(wheel):
             for asset in (package / "server/static/assets").glob("*.js")
         )
         assert static_ui_has_owners
+        static_ui_has_docstrings = any(
+            "Checking docstring coverage..." in asset.read_text(encoding="utf-8", errors="ignore")
+            and "Docstring Coverage" in asset.read_text(encoding="utf-8", errors="ignore")
+            for asset in (package / "server/static/assets").glob("*.js")
+        )
+        assert static_ui_has_docstrings
     print(json.dumps({"traceExit": result.returncode, "impactExit": impact.returncode,
                       "acyclicCheckExit": acyclic.returncode, "cycleCheckExit": cyclic.returncode,
                       "importCheckExit": checked.returncode, "importRulesExit": rules_result.returncode,
@@ -1023,6 +1050,9 @@ def check_installed_trace(wheel):
                       "couplingApiExit": coupling_api.status_code,
                       "staticUiHasCoupling": static_ui_has_coupling,
                       "staticUiHasOwners": static_ui_has_owners,
+                      "docstringsExit": docstrings_result.returncode,
+                      "docstringsCheckExit": docstrings_check.returncode,
+                      "staticUiHasDocstrings": static_ui_has_docstrings,
                       "callsApiExit": calls_result.status_code, "staticUiHasCallRelations": static_ui_has_calls,
                       "hotspotsApiExit": hotspots_api.status_code, "staticUiHasHotspots": static_ui_has_hotspots,
                       "affectedApiExit": affected_api.status_code,

@@ -81,6 +81,7 @@ export default function WikiView() {
         onComplexity={() => navigate(`/project/${id}/complexity`)}
         onDuplicates={() => navigate(`/project/${id}/duplicates`)}
         onCoupling={() => navigate(`/project/${id}/coupling`)}
+        onDocstrings={() => navigate(`/project/${id}/docstrings`)}
       />
 
       {/* main content */}
