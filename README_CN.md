@@ -69,6 +69,7 @@ repowiki serve ./my-project   # 可选：启动时直接加载一个项目
 - **导出检查**：`repowiki check-exports` 解析 Python 模块里的字面量 `__all__`（列表、元组、集合或字符串拼接），报告列出了却没有对应模块级绑定的名字。函数、类、赋值、类型标注赋值、模块级 `if`/`try` 块里的赋值以及导入（含重导出）都算已定义；动态 `__all__` 表达式会跳过并计数。`--format json` 给出每项违规的路径、名字和行号；`--check` 发现违规退出 1，扫描不完整但没有违规时退出 2，`GET /api/project/{id}/exports` 返回同一份报告。Web 的 Export Checks 页面通过该接口读取同一份报告，每行链接到源码行，并可在本地按路径或导出名筛选。运行期 star import 和动态 `getattr` 不在静态模型内。
 - **未使用依赖候选**：`repowiki unused-deps` 读取 `pyproject.toml` 的 project 依赖、`requirements*.txt` 和 `package.json` 的运行时依赖，报告已声明但扫描到的 Python AST 导入与 JavaScript/TypeScript 导入语句都没提到的包。`--include-dev` 额外检查 optional-dependencies、devDependencies 和 requirements-dev 文件；`--format json` 给出名字、清单、分组和声明串；`--check` 发现候选退出 1，扫描不完整但没有候选时退出 2，`GET /api/project/{id}/unused-deps`（支持 `?include_dev=true`）返回同一份报告。Web 的 Unused Dependencies 页面读取该接口，提供是否包含开发/可选依赖的开关，每行链接到文件查看器，并可按包名、清单、分组或声明串本地筛选。`python-dotenv`、`pyyaml`、`pillow` 等常见 Python 分发名会映射到导入名。动态导入、插件入口、类型包和构建时配置不在静态模型内，请把结果当作待复核短名单。
 - **环境变量读取**：`repowiki env-vars` 报告 Python AST 中字面量的 `os.getenv`、`os.environ.get`、`os.environ.pop`、`os.environ.setdefault`、`os.environ[...]` 以及 `from os import ...` 别名，也报告 JS/TS 中字面量的 `process.env` 与 `import.meta.env` 读取。`--format json` 按变量分组并给出文件和逐行读取位置；`--declared FILE` 与 dotenv 风格文件或名单对照并增加 `undeclared`，`--check` 发现未声明读取退出 1，扫描不完整且没有未声明项时退出 2。`GET /api/project/{id}/env-vars` 返回同一份分组报告，Web 的 Env Vars 页面把每条读取链接到源码行，并可在本地按变量、文件、语言或来源筛选。动态名称、计算属性以及 JS/TS 注释或字符串不在静态模型内。
+- **文件作者**：`repowiki owners` 用一次有界的本地 `git log`（最多 500 个非合并提交）统计扫描文件与作者，要求扫描目录是仓库顶层。JSON 返回提交最多的文件、每个文件的作者提交数与占比，以及仓库级作者计数；`--limit`、`--per-file` 与按提交者时间过滤的 `--since 30d`/`YYYY-MM-DD` 控制范围，`GET /api/project/{id}/owners` 返回同一份数据。这些是帮助找负责人询问的 git 提交作者，不是 CODEOWNERS；没有可用本地历史的目录返回 `available: false`。
 - **受影响测试**：`repowiki affected-tests` 按静态导入图把改动文件映射到能到达它的测试文件。可以直接传仓库相对路径，或用 `--diff REFSPEC` 取 git 改动，`--depth` 限制跳数，支持文本和 JSON；加 `--explain` 会为每个受影响测试给出到改动文件的一条最短导入路径。中间 helper 只用于传递，结果只列测试文件；未索引的路径单独列出。Web UI 侧栏和 Diff Review 页面也能打开同样的报告。
 - **静态调用方**：`repowiki callers` 回答哪些函数调用了某个 Python 符号，沿用调用图已有的同文件、`self.` 方法和显式 import 解析规则。加 `--transitive`（可配 `--depth N`）可继续追间接调用方，结果按最短跳数稳定排序，并为每个调用方给出一条最短 witness 路径。裸函数名有歧义时要求补全路径和类名；CLI 查询使用完整图，不受 Mermaid 展示节点的裁剪预算影响。
 - **静态调用链**：`repowiki callpath` 沿同一张调用图从一个函数走到另一个函数，打印一条稳定最短路线。两端都已索引但无路时返回 `null` 而不是报错，把"没有路径"和"符号不存在"分开。它描述扫描器解析出的调用边，不代表运行时分派。
@@ -119,6 +120,9 @@ repowiki unused-deps . --format json    # 声明了但从未被导入的依赖
 repowiki unused-deps . --include-dev --check # 连同开发/可选依赖一起检查
 repowiki env-vars . --format json       # Python 与 JS/TS 读取的环境变量
 repowiki env-vars . --declared .env.example --check # 给 CI 检查未声明读取
+repowiki owners .                      # 按 git 提交作者排序的扫描文件
+repowiki owners . --format json        # 每文件作者与占比，交给 agent
+repowiki owners . --since 90d --limit 10 # 只看近期历史，取前十个文件
 repowiki check-exports . --format json # 字面量 __all__ 里模块未定义的名字
 repowiki check-exports . --check       # 给 CI 返回未定义导出退出码
 repowiki inheritance . --format json   # Python 类及其被扫描的基类
@@ -304,6 +308,15 @@ repowiki env-vars . --declared .env.example --check
 ```
 
 `env-vars` 不运行项目，只收集静态的环境变量字面量读取。Python AST 覆盖 `os.getenv`、`os.environ.get`、`os.environ.pop`、`os.environ.setdefault`、`os.environ[...]` 及从 `os` 导入的别名；JS/TS 规则覆盖 `process.env.NAME`、方括号形式 `process.env["NAME"]`、`import.meta.env.NAME` 及其方括号形式。JSON 按变量分组，给出排序后的文件和逐行读取位置（`path`、`line`、`language`、`source`），计数包含 `python_files`、`js_files`、`variables`、`usages`、`dynamic_reads` 和 `parse_errors`。`--declared FILE` 读取 dotenv 风格文件或每行一个名字的名单，增加 `declared` 与 `undeclared`；配合 `--check` 时发现未声明读取退出 `1`，扫描不完整或解析失败但没有未声明项退出 `2`。`GET /api/project/{id}/env-vars` 返回同一份报告，Web 的 Env Vars 页面把每条读取链接到文件查看器，并可按变量、文件、语言或来源本地筛选。动态名称、计算属性和 JS/TS 注释或字符串不在静态模型内，命中项请当作待复核短名单。
+
+### 从 git 历史查看文件作者
+
+```bash
+repowiki owners . --format json
+repowiki owners . --since 90d --limit 10 --per-file 3
+```
+
+`owners` 对扫描文件跑一次有界的 `git log`（最多 500 个非合并提交），按提交次数排序文件，并给出每个文件的主要作者与占比，以及仓库级的作者计数。作者名取 `%aN`（遵循 mailmap），按完整名称分组。`--limit` 限制文件数与作者数，`--per-file` 限制每文件作者数，`--since` 接受 `YYYY-MM-DD`、ISO UTC 时间戳或 `30d` 这类天数窗口，按提交者时间过滤。扫描目录必须是仓库顶层；嵌套目录或没有可用本地历史的仓库返回 `available: false`。合并提交跳过；这份报告是帮助找负责人询问的 git 提交作者短名单，不是 CODEOWNERS。
 
 ### 检查 Python 的 `__all__` 导出
 

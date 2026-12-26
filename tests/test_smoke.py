@@ -408,6 +408,37 @@ def check_installed_trace(wheel):
         assert env_cli["variables"][0]["usages"][0]["line"] == 2
         assert env_cli["counts"]["variables"] == 1
 
+        owners_repo = Path(work) / "wheel-owners"
+        owners_repo.mkdir()
+        (owners_repo / "core.py").write_text("value = 1\n", encoding="utf-8")
+        subprocess.run(
+            ["git", "init", "-b", "main", str(owners_repo)], check=True, capture_output=True
+        )
+        subprocess.run(
+            ["git", "-C", str(owners_repo), "add", "-A"], check=True, capture_output=True
+        )
+        owner_env = {
+            **env,
+            "GIT_AUTHOR_NAME": "Wheel Author",
+            "GIT_AUTHOR_EMAIL": "wheel@example.com",
+            "GIT_COMMITTER_NAME": "Wheel Author",
+            "GIT_COMMITTER_EMAIL": "wheel@example.com",
+        }
+        subprocess.run(
+            ["git", "-C", str(owners_repo), "commit", "-m", "wheel fixture"],
+            check=True, capture_output=True, env=owner_env,
+        )
+        owners_result = subprocess.run(
+            [str(cli), "owners", str(owners_repo), "--format", "json"],
+            cwd=work, env=env, capture_output=True, text=True, encoding="utf-8", check=True, timeout=20,
+        )
+        assert not owners_result.stderr, owners_result.stderr
+        owners_cli = json.loads(owners_result.stdout)
+        assert owners_cli["available"] is True
+        assert owners_cli["commits"] == 1
+        assert owners_cli["files"][0]["path"] == "core.py"
+        assert owners_cli["files"][0]["owners"][0]["name"] == "Wheel Author"
+
         affected_repo = Path(work) / "affected-fixture"
         affected_files = {
             "src/pkg/__init__.py": "",
