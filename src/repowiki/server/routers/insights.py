@@ -471,6 +471,27 @@ def get_docstrings(project_id: str):
     return payload
 
 
+@router.get("/project/{project_id}/annotations")
+def get_annotations(project_id: str):
+    """Python type-annotation coverage, the same as `repowiki annotations`."""
+    project, err = _project_or_404(project_id)
+    if err:
+        return err
+
+    from repowiki.core.annotations import build_annotation_report, serialize_annotations
+
+    report = build_annotation_report(project)
+    payload = serialize_annotations(report, project.name)
+    partial = []
+    if project.coverage is not None and project.coverage.partial:
+        partial.append(project.coverage.summary_line())
+    if report.parse_errors:
+        partial.append(f"{len(report.parse_errors)} Python file(s) could not be parsed")
+    if partial:
+        payload["partial_coverage"] = "; ".join(partial)
+    return payload
+
+
 @router.get("/project/{project_id}/duplicates")
 def get_duplicates(project_id: str):
     """Cross-file duplicate Python function bodies, the same as `repowiki duplicates`."""

@@ -770,3 +770,41 @@ export async function getDocstrings(projectId: string): Promise<DocstringsRespon
   const res = await fetch(`${BASE}/project/${projectId}/docstrings`, { headers: getHeaders() });
   return res.json();
 }
+
+export interface MissingAnnotationEntry {
+  path: string;
+  kind: string;
+  name: string;
+  line: number;
+  missing_parameters: string[];
+  missing_return: boolean;
+}
+
+export interface AnnotationsResponse {
+  root: string;
+  counts: {
+    python_files: number;
+    files_analyzed: number;
+    functions: number;
+    fully_annotated: number;
+    parameters: number;
+    annotated_parameters: number;
+    returns: number;
+    annotated_returns: number;
+    total: number;
+    annotated: number;
+    missing: number;
+    coverage: number;
+    parse_errors: number;
+  };
+  missing: MissingAnnotationEntry[];
+  parse_errors: { path: string; line: number; error: string }[];
+  notes: string;
+  partial_coverage?: string;
+  error?: string;
+}
+
+export async function getAnnotations(projectId: string): Promise<AnnotationsResponse> {
+  const res = await fetch(`${BASE}/project/${projectId}/annotations`, { headers: getHeaders() });
+  return res.json();
+}

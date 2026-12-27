@@ -54,6 +54,7 @@ def check_installed_trace(wheel):
             "core/envvars.py",
             "core/hotspots.py",
             "core/docstrings.py",
+            "core/annotations.py",
             "server/routers/wiki.py",
             "server/routers/insights.py",
         ):
@@ -428,6 +429,29 @@ def check_installed_trace(wheel):
             cwd=work, env=env, capture_output=True, text=True, encoding="utf-8", check=False, timeout=20,
         )
         assert docstrings_check.returncode == 1
+
+        annotations_repo = Path(work) / "wheel-annotations"
+        annotations_repo.mkdir()
+        (annotations_repo / "core.py").write_text(
+            "def typed(value: int) -> int:\n    return value\n\n\ndef missing(payload):\n    return payload\n",
+            encoding="utf-8",
+        )
+        annotations_result = subprocess.run(
+            [str(cli), "annotations", str(annotations_repo), "--format", "json"],
+            cwd=work, env=env, capture_output=True, text=True, encoding="utf-8", check=True, timeout=20,
+        )
+        assert not annotations_result.stderr, annotations_result.stderr
+        annotations_cli = json.loads(annotations_result.stdout)
+        assert annotations_cli["counts"]["coverage"] == 0.5
+        assert annotations_cli["counts"]["missing"] == 1
+        assert annotations_cli["missing"][0]["name"] == "missing"
+        assert annotations_cli["missing"][0]["missing_parameters"] == ["payload"]
+        assert annotations_cli["missing"][0]["missing_return"] is True
+        annotations_check = subprocess.run(
+            [str(cli), "annotations", str(annotations_repo), "--check", "--min-coverage", "80"],
+            cwd=work, env=env, capture_output=True, text=True, encoding="utf-8", check=False, timeout=20,
+        )
+        assert annotations_check.returncode == 1
 
         owners_repo = Path(work) / "wheel-owners"
         owners_repo.mkdir()
@@ -1024,6 +1048,12 @@ def check_installed_trace(wheel):
             for asset in (package / "server/static/assets").glob("*.js")
         )
         assert static_ui_has_docstrings
+        static_ui_has_annotations = any(
+            "Checking type annotation coverage..." in asset.read_text(encoding="utf-8", errors="ignore")
+            and "Type Coverage" in asset.read_text(encoding="utf-8", errors="ignore")
+            for asset in (package / "server/static/assets").glob("*.js")
+        )
+        assert static_ui_has_annotations
     print(json.dumps({"traceExit": result.returncode, "impactExit": impact.returncode,
                       "acyclicCheckExit": acyclic.returncode, "cycleCheckExit": cyclic.returncode,
                       "importCheckExit": checked.returncode, "importRulesExit": rules_result.returncode,
@@ -1053,6 +1083,9 @@ def check_installed_trace(wheel):
                       "docstringsExit": docstrings_result.returncode,
                       "docstringsCheckExit": docstrings_check.returncode,
                       "staticUiHasDocstrings": static_ui_has_docstrings,
+                      "annotationsExit": annotations_result.returncode,
+                      "annotationsCheckExit": annotations_check.returncode,
+                      "staticUiHasAnnotations": static_ui_has_annotations,
                       "callsApiExit": calls_result.status_code, "staticUiHasCallRelations": static_ui_has_calls,
                       "hotspotsApiExit": hotspots_api.status_code, "staticUiHasHotspots": static_ui_has_hotspots,
                       "affectedApiExit": affected_api.status_code,
