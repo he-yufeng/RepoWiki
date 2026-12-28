@@ -625,6 +625,53 @@ def annotation_report(repo: str, fmt: str, check: bool, min_coverage: int | None
             click.get_current_context().exit(2)
 
 
+@cli.command(name="exceptions")
+@click.argument("repo", type=click.Path(exists=True, file_okay=False))
+@click.option("--format", "fmt", type=click.Choice(["text", "json"]), default="text", show_default=True)
+def exception_report(repo: str, fmt: str):
+    """Audit Python exception handlers for bare, broad and pass-only catches."""
+    import json
+
+    from repowiki.core.exceptions import build_exception_report, serialize_exceptions
+    from repowiki.core.models import ProjectContext, ScanReport
+    from repowiki.core.scanner import scan_directory
+
+    scan_report = ScanReport()
+    files = scan_directory(repo, report=scan_report)
+    report = build_exception_report(ProjectContext(name=repo, root=repo, files=files))
+
+    partial = []
+    if scan_report.partial:
+        partial.append(scan_report.summary_line())
+        click.echo(f"Partial coverage: {scan_report.summary_line()}", err=True)
+    for error in report.parse_errors:
+        click.echo(f"Python parse skipped {error['path']}: {error['error']}", err=True)
+    if report.parse_errors:
+        partial.append(f"{len(report.parse_errors)} Python file(s) could not be parsed")
+
+    payload = serialize_exceptions(report, repo)
+    if partial:
+        payload["partial_coverage"] = "; ".join(partial)
+    if fmt == "json":
+        click.echo(json.dumps(payload, ensure_ascii=False))
+    else:
+        counts = payload["counts"]
+        click.echo(
+            f"Exception handling: {counts['handlers']} handler(s) across "
+            f"{counts['files_analyzed']} Python file(s); {counts['flagged']} flagged "
+            f"({counts['bare']} bare, {counts['broad']} broad, {counts['pass_only']} pass-only):"
+        )
+        if payload["findings"]:
+            for item in payload["findings"]:
+                source = "except:" if item["exception"] is None else f"except {item['exception']}:"
+                click.echo(
+                    f"  {item['path']}:{item['line']}  [{', '.join(item['kinds'])}]  {source}"
+                )
+        else:
+            click.echo("  No bare, broad or pass-only handlers found.")
+        click.echo(payload["notes"])
+
+
 @cli.command(name="duplicates")
 @click.argument("repo", type=click.Path(exists=True, file_okay=False))
 @click.option("--format", "fmt", type=click.Choice(["text", "json"]), default="text", show_default=True)

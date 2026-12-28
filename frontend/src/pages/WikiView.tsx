@@ -83,6 +83,7 @@ export default function WikiView() {
         onCoupling={() => navigate(`/project/${id}/coupling`)}
         onDocstrings={() => navigate(`/project/${id}/docstrings`)}
         onAnnotations={() => navigate(`/project/${id}/annotations`)}
+        onExceptions={() => navigate(`/project/${id}/exceptions`)}
       />
 
       {/* main content */}
