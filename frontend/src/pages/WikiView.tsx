@@ -84,6 +84,7 @@ export default function WikiView() {
         onDocstrings={() => navigate(`/project/${id}/docstrings`)}
         onAnnotations={() => navigate(`/project/${id}/annotations`)}
         onExceptions={() => navigate(`/project/${id}/exceptions`)}
+        onTodos={() => navigate(`/project/${id}/todos`)}
       />
 
       {/* main content */}

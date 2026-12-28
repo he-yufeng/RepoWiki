@@ -55,6 +55,7 @@ def check_installed_trace(wheel):
             "core/hotspots.py",
             "core/docstrings.py",
             "core/annotations.py",
+            "core/todos.py",
             "core/exceptions.py",
             "server/routers/wiki.py",
             "server/routers/insights.py",
@@ -472,6 +473,26 @@ def check_installed_trace(wheel):
         assert exceptions_cli["findings"] == [{
             "path": "core.py", "line": 4, "exception": "Exception", "kinds": ["broad", "pass-only"],
         }]
+
+        todos_repo = Path(work) / "wheel-todos"
+        todos_repo.mkdir()
+        (todos_repo / "core.py").write_text(
+            '# TODO: finish endpoint\nvalue = "FIXME: ignored"\n# FIXME(owner): retry later\n',
+            encoding="utf-8",
+        )
+        todos_result = subprocess.run(
+            [str(cli), "todos", str(todos_repo), "--format", "json"],
+            cwd=work, env=env, capture_output=True, text=True, encoding="utf-8", check=True, timeout=20,
+        )
+        assert not todos_result.stderr, todos_result.stderr
+        todos_cli = json.loads(todos_result.stdout)
+        assert todos_cli["counts"]["markers"] == 2
+        assert todos_cli["counts"]["tags"]["TODO"] == 1
+        assert todos_cli["counts"]["tags"]["FIXME"] == 1
+        assert todos_cli["findings"] == [
+            {"path": "core.py", "line": 1, "column": 1, "tag": "TODO", "text": "finish endpoint"},
+            {"path": "core.py", "line": 3, "column": 1, "tag": "FIXME", "text": "(owner): retry later"},
+        ]
 
         owners_repo = Path(work) / "wheel-owners"
         owners_repo.mkdir()
@@ -1080,6 +1101,12 @@ def check_installed_trace(wheel):
             for asset in (package / "server/static/assets").glob("*.js")
         )
         assert static_ui_has_exceptions
+        static_ui_has_todos = any(
+            "Auditing Python TODO markers..." in asset.read_text(encoding="utf-8", errors="ignore")
+            and "TODO Markers" in asset.read_text(encoding="utf-8", errors="ignore")
+            for asset in (package / "server/static/assets").glob("*.js")
+        )
+        assert static_ui_has_todos
     print(json.dumps({"traceExit": result.returncode, "impactExit": impact.returncode,
                       "acyclicCheckExit": acyclic.returncode, "cycleCheckExit": cyclic.returncode,
                       "importCheckExit": checked.returncode, "importRulesExit": rules_result.returncode,
@@ -1114,6 +1141,8 @@ def check_installed_trace(wheel):
                       "staticUiHasAnnotations": static_ui_has_annotations,
                       "exceptionsExit": exceptions_result.returncode,
                       "staticUiHasExceptions": static_ui_has_exceptions,
+                      "todosExit": todos_result.returncode,
+                      "staticUiHasTodos": static_ui_has_todos,
                       "callsApiExit": calls_result.status_code, "staticUiHasCallRelations": static_ui_has_calls,
                       "hotspotsApiExit": hotspots_api.status_code, "staticUiHasHotspots": static_ui_has_hotspots,
                       "affectedApiExit": affected_api.status_code,

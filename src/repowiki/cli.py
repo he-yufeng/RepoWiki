@@ -625,6 +625,55 @@ def annotation_report(repo: str, fmt: str, check: bool, min_coverage: int | None
             click.get_current_context().exit(2)
 
 
+@cli.command(name="todos")
+@click.argument("repo", type=click.Path(exists=True, file_okay=False))
+@click.option("--format", "fmt", type=click.Choice(["text", "json"]), default="text", show_default=True)
+def todo_audit(repo: str, fmt: str):
+    """Audit Python comments for TODO, FIXME, HACK, XXX and BUG markers."""
+    import json
+
+    from repowiki.core.models import ProjectContext, ScanReport
+    from repowiki.core.scanner import scan_directory
+    from repowiki.core.todos import build_todo_report, serialize_todos
+
+    scan_report = ScanReport()
+    files = scan_directory(repo, report=scan_report)
+    report = build_todo_report(ProjectContext(name=repo, root=repo, files=files))
+
+    partial = []
+    if scan_report.partial:
+        partial.append(scan_report.summary_line())
+        click.echo(f"Partial coverage: {scan_report.summary_line()}", err=True)
+    for error in report.parse_errors:
+        click.echo(f"Parse skipped {error['path']}: {error['error']}", err=True)
+    if report.parse_errors:
+        partial.append(f"{len(report.parse_errors)} Python file(s) could not be parsed")
+
+    payload = serialize_todos(report, repo)
+    if partial:
+        payload["partial_coverage"] = "; ".join(partial)
+    if fmt == "json":
+        click.echo(json.dumps(payload, ensure_ascii=False))
+    else:
+        counts = payload["counts"]
+        if not payload["findings"]:
+            click.echo(
+                f"No TODO, FIXME, HACK, XXX or BUG markers found in "
+                f"{counts['files_analyzed']} Python file(s)."
+            )
+        else:
+            click.echo(
+                f"TODO markers: {counts['markers']} marker(s) across "
+                f"{counts['files_analyzed']} Python file(s):"
+            )
+            for item in payload["findings"]:
+                click.echo(
+                    f"  {item['path']}:{item['line']}:{item['column']}  "
+                    f"[{item['tag']}]  {item['text']}"
+                )
+        click.echo(payload["notes"])
+
+
 @cli.command(name="exceptions")
 @click.argument("repo", type=click.Path(exists=True, file_okay=False))
 @click.option("--format", "fmt", type=click.Choice(["text", "json"]), default="text", show_default=True)
