@@ -808,3 +808,34 @@ export async function getAnnotations(projectId: string): Promise<AnnotationsResp
   const res = await fetch(`${BASE}/project/${projectId}/annotations`, { headers: getHeaders() });
   return res.json();
 }
+
+export interface ExceptionFindingEntry {
+  path: string;
+  line: number;
+  exception: string | null;
+  kinds: string[];
+}
+
+export interface ExceptionsResponse {
+  root: string;
+  counts: {
+    python_files: number;
+    files_analyzed: number;
+    handlers: number;
+    flagged: number;
+    bare: number;
+    broad: number;
+    pass_only: number;
+    parse_errors: number;
+  };
+  findings: ExceptionFindingEntry[];
+  parse_errors: { path: string; line: number; error: string }[];
+  notes: string;
+  partial_coverage?: string;
+  error?: string;
+}
+
+export async function getExceptions(projectId: string): Promise<ExceptionsResponse> {
+  const res = await fetch(`${BASE}/project/${projectId}/exceptions`, { headers: getHeaders() });
+  return res.json();
+}

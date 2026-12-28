@@ -60,8 +60,9 @@ RepoWiki respects `.gitignore` and `.repowikiignore` during scans. It also skips
 ## Features
 
 - **Structured wiki**: project overview, per-module docs, architecture diagrams, a PageRank reading path, cross-linked pages and a global symbol index.
-- **Local static analysis, no LLM**: repo map, diff review order, hotspots, affected tests, test map, import graph, cycles, import-rule checks, relative imports, callers/callees/callpath, class data flow, inheritance, coupling, complexity, duplicates, dead code, dead modules, unused imports, unused dependencies, environment variables, `__all__` checks, docstring and type annotation coverage.
+- **Local static analysis, no LLM**: repo map, diff review order, hotspots, affected tests, test map, import graph, cycles, import-rule checks, relative imports, callers/callees/callpath, class data flow, inheritance, coupling, complexity, duplicates, dead code, dead modules, unused imports, unused dependencies, environment variables, `__all__` checks, docstring and type annotation coverage, exception-handler audits.
 - **Type coverage**: `repowiki annotations` reports missing Python parameter and return annotations, with `--check --min-coverage PERCENT` for CI.
+- **Exception audit**: `repowiki exceptions` flags bare, broad and pass-only Python exception handlers, with JSON output and a web page.
 - **History and ownership**: file owners and churn from local git history, with a bounded GitHub commits fallback for shallow clones.
 - **Every report in CLI and web UI**: run any analysis from the terminal or open its sidebar page, with rows linked into the file viewer.
 - **Chat and exports**: grounded Q&A with line citations, plus Markdown, JSON, self-contained HTML and GitHub Pages exports with incremental caching.

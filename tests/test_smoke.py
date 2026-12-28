@@ -55,6 +55,7 @@ def check_installed_trace(wheel):
             "core/hotspots.py",
             "core/docstrings.py",
             "core/annotations.py",
+            "core/exceptions.py",
             "server/routers/wiki.py",
             "server/routers/insights.py",
         ):
@@ -452,6 +453,25 @@ def check_installed_trace(wheel):
             cwd=work, env=env, capture_output=True, text=True, encoding="utf-8", check=False, timeout=20,
         )
         assert annotations_check.returncode == 1
+
+        exceptions_repo = Path(work) / "wheel-exceptions"
+        exceptions_repo.mkdir()
+        (exceptions_repo / "core.py").write_text(
+            "def run():\n    try:\n        work()\n    except Exception:\n        pass\n",
+            encoding="utf-8",
+        )
+        exceptions_result = subprocess.run(
+            [str(cli), "exceptions", str(exceptions_repo), "--format", "json"],
+            cwd=work, env=env, capture_output=True, text=True, encoding="utf-8", check=True, timeout=20,
+        )
+        assert not exceptions_result.stderr, exceptions_result.stderr
+        exceptions_cli = json.loads(exceptions_result.stdout)
+        assert exceptions_cli["counts"]["flagged"] == 1
+        assert exceptions_cli["counts"]["broad"] == 1
+        assert exceptions_cli["counts"]["pass_only"] == 1
+        assert exceptions_cli["findings"] == [{
+            "path": "core.py", "line": 4, "exception": "Exception", "kinds": ["broad", "pass-only"],
+        }]
 
         owners_repo = Path(work) / "wheel-owners"
         owners_repo.mkdir()
@@ -1054,6 +1074,12 @@ def check_installed_trace(wheel):
             for asset in (package / "server/static/assets").glob("*.js")
         )
         assert static_ui_has_annotations
+        static_ui_has_exceptions = any(
+            "Auditing Python exception handlers..." in asset.read_text(encoding="utf-8", errors="ignore")
+            and "Exception Handlers" in asset.read_text(encoding="utf-8", errors="ignore")
+            for asset in (package / "server/static/assets").glob("*.js")
+        )
+        assert static_ui_has_exceptions
     print(json.dumps({"traceExit": result.returncode, "impactExit": impact.returncode,
                       "acyclicCheckExit": acyclic.returncode, "cycleCheckExit": cyclic.returncode,
                       "importCheckExit": checked.returncode, "importRulesExit": rules_result.returncode,
@@ -1086,6 +1112,8 @@ def check_installed_trace(wheel):
                       "annotationsExit": annotations_result.returncode,
                       "annotationsCheckExit": annotations_check.returncode,
                       "staticUiHasAnnotations": static_ui_has_annotations,
+                      "exceptionsExit": exceptions_result.returncode,
+                      "staticUiHasExceptions": static_ui_has_exceptions,
                       "callsApiExit": calls_result.status_code, "staticUiHasCallRelations": static_ui_has_calls,
                       "hotspotsApiExit": hotspots_api.status_code, "staticUiHasHotspots": static_ui_has_hotspots,
                       "affectedApiExit": affected_api.status_code,
