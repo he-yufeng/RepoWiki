@@ -28,6 +28,7 @@ import CouplingView from "./pages/CouplingView";
 import DocstringsView from "./pages/DocstringsView";
 import AnnotationsView from "./pages/AnnotationsView";
 import ExceptionsView from "./pages/ExceptionsView";
+import TodosView from "./pages/TodosView";
 
 export default function App() {
   return (
@@ -62,6 +63,7 @@ export default function App() {
         <Route path="/project/:id/docstrings" element={<DocstringsView />} />
         <Route path="/project/:id/annotations" element={<AnnotationsView />} />
         <Route path="/project/:id/exceptions" element={<ExceptionsView />} />
+        <Route path="/project/:id/todos" element={<TodosView />} />
       </Routes>
     </BrowserRouter>
   );

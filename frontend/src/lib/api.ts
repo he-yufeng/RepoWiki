@@ -809,6 +809,35 @@ export async function getAnnotations(projectId: string): Promise<AnnotationsResp
   return res.json();
 }
 
+export interface TodoFindingEntry {
+  path: string;
+  line: number;
+  column: number;
+  tag: string;
+  text: string;
+}
+
+export interface TodosResponse {
+  root: string;
+  counts: {
+    python_files: number;
+    files_analyzed: number;
+    markers: number;
+    tags: Record<string, number>;
+    parse_errors: number;
+  };
+  findings: TodoFindingEntry[];
+  parse_errors: { path: string; line: number; error: string }[];
+  notes: string;
+  partial_coverage?: string;
+  error?: string;
+}
+
+export async function getTodos(projectId: string): Promise<TodosResponse> {
+  const res = await fetch(`${BASE}/project/${projectId}/todos`, { headers: getHeaders() });
+  return res.json();
+}
+
 export interface ExceptionFindingEntry {
   path: string;
   line: number;
