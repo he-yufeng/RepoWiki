@@ -444,3 +444,78 @@ def test_callers_default_direct_text_and_json_are_unchanged(tmp_path):
     assert empty_text.stdout == (
         "No static callers for a.py:alpha in the scanned Python call graph.\n"
     )
+
+
+def test_callers_resolve_imported_class_methods_and_module_functions(tmp_path):
+    sources = {
+        "worker.py": (
+            "def helper():\n"
+            "    pass\n\n"
+            "class Worker:\n"
+            "    def run(self):\n"
+            "        helper()\n"
+        ),
+        "other.py": (
+            "from worker import Worker as W\n"
+            "from worker import helper as h\n"
+            "import worker as mod\n\n"
+            "def via_class():\n"
+            "    W.run()\n\n"
+            "def via_alias():\n"
+            "    h()\n\n"
+            "def via_module():\n"
+            "    mod.helper()\n"
+        ),
+        "negative.py": (
+            "from worker import Worker\n"
+            "import worker as mod\n\n"
+            "def instance_call():\n"
+            "    Worker().run()\n\n"
+            "def missing_member():\n"
+            "    Worker.missing()\n\n"
+            "def missing_module_member():\n"
+            "    mod.missing()\n\n"
+            "def runtime_value(x):\n"
+            "    x.run()\n"
+        ),
+    }
+    _write_sources(tmp_path, sources)
+    project = ProjectContext(
+        name="demo",
+        root=str(tmp_path),
+        files=[
+            FileInfo(path=path, size=len(src), language="python", content=src)
+            for path, src in sources.items()
+        ],
+    )
+
+    edges = build_call_edges(project, cap=False)
+    assert edges == {
+        "worker.py:Worker.run": {"worker.py:helper"},
+        "other.py:via_class": {"worker.py:Worker.run"},
+        "other.py:via_alias": {"worker.py:helper"},
+        "other.py:via_module": {"worker.py:helper"},
+    }
+
+    direct = _callers(tmp_path, "worker.py:Worker.run")
+    assert direct.exit_code == 0, direct.output
+    assert json.loads(direct.stdout) == {
+        "symbol": "worker.py:Worker.run",
+        "callers": ["other.py:via_class"],
+    }
+
+    helper = _callers(tmp_path, "worker.py:helper")
+    assert helper.exit_code == 0, helper.output
+    assert json.loads(helper.stdout) == {
+        "symbol": "worker.py:helper",
+        "callers": ["other.py:via_alias", "other.py:via_module", "worker.py:Worker.run"],
+    }
+
+    route = _callpath(tmp_path, "other.py:via_class", "worker.py:helper")
+    assert route.exit_code == 0, route.output
+    assert json.loads(route.stdout) == {
+        "source": "other.py:via_class",
+        "target": "worker.py:helper",
+        "path": ["other.py:via_class", "worker.py:Worker.run", "worker.py:helper"],
+        "hops": 2,
+    }

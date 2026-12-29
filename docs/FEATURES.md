@@ -103,7 +103,7 @@ repowiki trace . src/repowiki/core/graph.py src/repowiki/core/models.py --format
 repowiki callers . src/repowiki/core/graph.py:shortest_import_path --format json
 ```
 
-`callers` uses the deterministic Python call graph rather than the file-level import graph. Pass `file.py:function` or `file.py:Class.method` when a bare name is defined more than once. By default only direct callers are listed: JSON contains the resolved `symbol` and a sorted `callers` array. An indexed symbol with no callers returns an empty list; unknown symbols and ambiguous names are usage errors. The analysis covers same-file calls, `self.` methods and explicit `from x import f` calls, not dynamic dispatch or arbitrary attributes. CLI queries use the complete graph, not the capped Mermaid rendering.
+`callers` uses the deterministic Python call graph rather than the file-level import graph. Pass `file.py:function` or `file.py:Class.method` when a bare name is defined more than once. By default only direct callers are listed: JSON contains the resolved `symbol` and a sorted `callers` array. An indexed symbol with no callers returns an empty list; unknown symbols and ambiguous names are usage errors. The analysis covers same-file calls, `self.` methods, explicit `from x import f` calls (including aliases), imported class methods called as `Class.method`, and functions called through a direct `import m [as alias]` binding. It does not guess instance attributes, chained attributes, dynamic dispatch or local shadowing. CLI queries use the complete graph, not the capped Mermaid rendering.
 
 Add `--transitive` to follow calls through intermediate functions:
 
