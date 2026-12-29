@@ -28,6 +28,7 @@
 - **类型标注覆盖率**：`repowiki annotations` 静态检查 Python 函数和方法的参数与返回值类型标注，包含嵌套函数和私有名字；方法首个 `self` 或 `cls` 参数与 lambda 跳过，解析失败会报告而不算未标注。JSON 列出每个未补齐的函数、缺失参数名和 return 标志以及覆盖率统计；`--check` 在覆盖率低于 `--min-coverage PERCENT`（默认 100）时退出 1，阈值通过但扫描不完整或有解析错误时退出 2。Web 的 Type Coverage 页面读取 `GET /api/project/{id}/annotations`，逐行链接文件查看器，并支持关键字与种类筛选。
 - **TODO/FIXME 注释审计**：`repowiki todos` 用 tokenize 检查已扫描的 Python 文件，只报告 COMMENT token 中区分大小写的完整单词 TODO、FIXME、HACK、XXX 和 BUG，给出路径、行号、列号和去掉标记后的注释文本。字符串、docstring 和其他语言不扫描，每条注释只报告第一个标记。JSON 带各标签计数和解析错误。Web 的 TODO Markers 页面读取 `GET /api/project/{id}/todos`，逐行链接源码并支持关键字和标签筛选。
 - **异常处理审计**：`repowiki exceptions` 用标准 AST 检查已扫描的 Python 文件，标出裸 `except`、显式捕获 `Exception` 或 `BaseException`，以及处理块只有 `pass` 语句的 `except` / `except*`。JSON 给每个命中项的路径、行号、源码中的异常类型、类别，以及处理块总数和解析错误；不解析别名和控制流。Web 的 Exception Handlers 页面读取 `GET /api/project/{id}/exceptions`，逐行链接源码并支持关键字和类别筛选。
+- **硬编码密钥模式审计**：`repowiki secrets` 逐行扫描已纳入的文本文件，查找常见凭据格式以及字面量 password、secret、token 或 API key 赋值。占位值会跳过，匹配到的原值不会出现在输出中，`.env` 等敏感文件仍由扫描器排除。JSON 报告路径、行号、列号、类型和可选变量名以及各类型计数；`--check` 在有命中时退出 1，无命中但扫描不完整时退出 2。Web 的 Secrets 页面读取 `GET /api/project/{id}/secrets`，把每个候选项链接到源码行，并可按关键字和类型筛选。这是静态审查清单，不是密钥泄露的证明。
 - **知识卡片**：卡片页把每个模块压成一张卡片：一句话用途、文件数、暴露的符号与关键概念、模块内链接、最先该打开的入口文件；仓库有可用 git 历史时，还会标出提交次数最多的改动热点文件。在长文档之前先翻一遍卡片，是挑入口最快的方式。
 - **增量重跑**：输出目录里的 `.repowiki-state.json` 记录每个页面由哪些输入生成，再次扫描只重新生成源码有变化的页面，并清理被删模块对应的页面；JSON 和 HTML 导出在内容没有变化时直接不写盘。加 `--full` 可强制全量重建。没变的页面连 LLM 调用都省掉：分析结果存在按内容寻址的 SQLite 缓存里（`~/.repowiki/cache.db`），小改之后重扫对没动的模块零 API 调用。想提交后自动刷新，在 `.git/hooks/post-commit` 里触发一次 `repowiki scan . --site -o docs/wiki &`，或在 CI 里 push 后跑一次——缓存保证了它足够便宜，不需要常驻监听进程。
 - **diff 的评审顺序** — `repowiki diff . main...HEAD` 把一个变更涉及的文件按真实重要性排序（仓库全局 PageRank，外加每个文件的爆炸半径：有多少文件 import 它），评审从真正要紧的地方开始读。被删文件排在最后但不会消失；`--format json` 把同一份评审顺序交给 agent。
@@ -39,7 +40,7 @@
 - **LLM 失败也如实** — 限流、断连会自动退避重试；实在分析不出来的模块，跑完时点名警告哪些模块只拿到了占位文档，不会悄悄交付半空的 wiki。
 - **三种导出格式** — 可直接提交的 Markdown 目录、结构化 JSON，或自包含、随手能分享的 HTML 单文件（含图表）。
 - **静态站点发布**：`repowiki scan . --site` 会在 Markdown 导出目录里生成 docsify 加载页（`index.html` 和 `.nojekyll`），把目录推到 GitHub Pages 上就是一个能直接浏览的文档站。
-- **Web 查看器 + 终端问答**：三栏浏览器界面，或 `repowiki chat .` 在终端里做基于源码的问答。问答支持多轮对话：之前的问答会带进每次请求，Web 界面和 CLI 里都能追问。每个回答的来源都精确到行：CLI 在回答下方打印 `文件:起始行-结束行` 的来源尾行，Web 界面里每条引用都能点进文件查看器、直达对应行区间（`/project/<id>/file/<路径>#L120-L140` 这样的链接刷新、转发都有效）。几个零 LLM 的分析也进了 Web 界面：侧栏的 Repo Map、Diff Review、Hotspots、Affected Tests、Data Flow、Import Cycles、Test Map、Dead Code、Unused Imports、Unused Deps、Env Vars、Dead Modules、Export Checks、Complexity、Duplicates、Coupling、Docstrings、Type Coverage、TODOs 和 Exceptions 按钮给出的就是 CLI 打印的同一份排序地图、评审顺序、热点排行、受影响测试、类数据流、循环导入、测试导入、死代码、未使用导入、未使用依赖、环境变量、无人导入模块、导出检查、函数复杂度、重复函数、模块耦合、文档字符串覆盖率、类型标注覆盖率、TODO 标记和异常处理报告，每一行都能点进文件查看器。从 URL 扫进来的仓库按浅克隆缓存，diff 只能引用浅历史里的提交；想 diff 任意区间就扫本地完整克隆。内置 TF-IDF 检索（无需 embedding 服务），索引按文件粒度落盘复用：对没动过的仓库第二次启动直接热启动，改几个文件也只重建这几个文件的分块，不再全量重扫。索引之上还有一层模块卡片通道：分析器写出的卡片带着原始代码没有的自然语言词汇，换种说法提问、和代码零词面重叠时也能借卡片摸到正确的文件；卡片只补漏，不会把直接命中的结果挤出列表。
+- **Web 查看器 + 终端问答**：三栏浏览器界面，或 `repowiki chat .` 在终端里做基于源码的问答。问答支持多轮对话：之前的问答会带进每次请求，Web 界面和 CLI 里都能追问。每个回答的来源都精确到行：CLI 在回答下方打印 `文件:起始行-结束行` 的来源尾行，Web 界面里每条引用都能点进文件查看器、直达对应行区间（`/project/<id>/file/<路径>#L120-L140` 这样的链接刷新、转发都有效）。几个零 LLM 的分析也进了 Web 界面：侧栏的 Repo Map、Diff Review、Hotspots、Affected Tests、Data Flow、Import Cycles、Test Map、Dead Code、Unused Imports、Unused Deps、Env Vars、Dead Modules、Export Checks、Complexity、Duplicates、Coupling、Docstrings、Type Coverage、TODOs、Exceptions 和 Secrets 按钮给出的就是 CLI 打印的同一份排序地图、评审顺序、热点排行、受影响测试、类数据流、循环导入、测试导入、死代码、未使用导入、未使用依赖、环境变量、无人导入模块、导出检查、函数复杂度、重复函数、模块耦合、文档字符串覆盖率、类型标注覆盖率、TODO 标记、异常处理和密钥模式报告，每一行都能点进文件查看器。从 URL 扫进来的仓库按浅克隆缓存，diff 只能引用浅历史里的提交；想 diff 任意区间就扫本地完整克隆。内置 TF-IDF 检索（无需 embedding 服务），索引按文件粒度落盘复用：对没动过的仓库第二次启动直接热启动，改几个文件也只重建这几个文件的分块，不再全量重扫。索引之上还有一层模块卡片通道：分析器写出的卡片带着原始代码没有的自然语言词汇，换种说法提问、和代码零词面重叠时也能借卡片摸到正确的文件；卡片只补漏，不会把直接命中的结果挤出列表。
 - **CLI 优先** — 不需要 Docker、数据库或浏览器。
 
 ```bash
@@ -82,6 +83,8 @@ repowiki annotations . --format json   # 缺少参数与返回值类型标注的
 repowiki annotations . --check --min-coverage 80 # CI 类型标注覆盖率阈值
 repowiki exceptions . --format json    # 裸 except、宽泛捕获和只有 pass 的处理块
 repowiki todos . --format json         # Python 注释里的 TODO/FIXME/HACK/XXX/BUG 标记
+repowiki secrets . --format json       # 硬编码密钥模式候选，匹配值已隐藏
+repowiki secrets . --check             # CI 用的密钥候选退出码
 repowiki scan . --site             # 在 Markdown 导出基础上生成 GitHub Pages 加载页
 ```
 

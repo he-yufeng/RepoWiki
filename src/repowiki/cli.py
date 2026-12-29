@@ -721,6 +721,54 @@ def exception_report(repo: str, fmt: str):
         click.echo(payload["notes"])
 
 
+@cli.command(name="secrets")
+@click.argument("repo", type=click.Path(exists=True, file_okay=False))
+@click.option("--format", "fmt", type=click.Choice(["text", "json"]), default="text", show_default=True)
+@click.option("--check", is_flag=True, help="Exit 1 for findings, or 2 for partial coverage with none found")
+def secret_audit(repo: str, fmt: str, check: bool):
+    """Audit scanned text files for common hardcoded secret patterns."""
+    import json
+
+    from repowiki.core.models import ProjectContext, ScanReport
+    from repowiki.core.scanner import scan_directory
+    from repowiki.core.secret_audit import build_secret_report, serialize_secrets
+
+    scan_report = ScanReport()
+    files = scan_directory(repo, report=scan_report)
+    report = build_secret_report(ProjectContext(name=repo, root=repo, files=files))
+    partial = []
+    if scan_report.partial:
+        partial.append(scan_report.summary_line())
+        click.echo(f"Partial coverage: {scan_report.summary_line()}", err=True)
+
+    payload = serialize_secrets(report, repo)
+    if partial:
+        payload["partial_coverage"] = "; ".join(partial)
+    if fmt == "json":
+        click.echo(json.dumps(payload, ensure_ascii=False))
+    else:
+        counts = payload["counts"]
+        if not payload["findings"]:
+            click.echo(f"No hardcoded secret patterns found in {counts['files_scanned']} scanned file(s).")
+        else:
+            click.echo(
+                f"Secret candidates: {counts['findings']} finding(s) across "
+                f"{counts['files_scanned']} scanned file(s):"
+            )
+            for item in payload["findings"]:
+                line = f"  {item['path']}:{item['line']}:{item['column']}  [{item['kind']}]"
+                if item["identifier"]:
+                    line += f"  {item['identifier']}"
+                click.echo(line)
+        click.echo(payload["notes"])
+
+    if check:
+        if payload["findings"]:
+            click.get_current_context().exit(1)
+        if partial:
+            click.get_current_context().exit(2)
+
+
 @cli.command(name="duplicates")
 @click.argument("repo", type=click.Path(exists=True, file_okay=False))
 @click.option("--format", "fmt", type=click.Choice(["text", "json"]), default="text", show_default=True)

@@ -29,6 +29,7 @@ import DocstringsView from "./pages/DocstringsView";
 import AnnotationsView from "./pages/AnnotationsView";
 import ExceptionsView from "./pages/ExceptionsView";
 import TodosView from "./pages/TodosView";
+import SecretsView from "./pages/SecretsView";
 
 export default function App() {
   return (
@@ -64,6 +65,7 @@ export default function App() {
         <Route path="/project/:id/annotations" element={<AnnotationsView />} />
         <Route path="/project/:id/exceptions" element={<ExceptionsView />} />
         <Route path="/project/:id/todos" element={<TodosView />} />
+        <Route path="/project/:id/secrets" element={<SecretsView />} />
       </Routes>
     </BrowserRouter>
   );

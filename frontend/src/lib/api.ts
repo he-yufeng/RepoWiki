@@ -868,3 +868,29 @@ export async function getExceptions(projectId: string): Promise<ExceptionsRespon
   const res = await fetch(`${BASE}/project/${projectId}/exceptions`, { headers: getHeaders() });
   return res.json();
 }
+
+export interface SecretFindingEntry {
+  path: string;
+  line: number;
+  column: number;
+  kind: string;
+  identifier: string | null;
+}
+
+export interface SecretsResponse {
+  root: string;
+  counts: {
+    files_scanned: number;
+    findings: number;
+    kinds: Record<string, number>;
+  };
+  findings: SecretFindingEntry[];
+  notes: string;
+  partial_coverage?: string;
+  error?: string;
+}
+
+export async function getSecrets(projectId: string): Promise<SecretsResponse> {
+  const res = await fetch(`${BASE}/project/${projectId}/secrets`, { headers: getHeaders() });
+  return res.json();
+}

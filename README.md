@@ -60,10 +60,11 @@ RepoWiki respects `.gitignore` and `.repowikiignore` during scans. It also skips
 ## Features
 
 - **Structured wiki**: project overview, per-module docs, architecture diagrams, a PageRank reading path, cross-linked pages and a global symbol index.
-- **Local static analysis, no LLM**: repo map, diff review order, hotspots, affected tests, test map, import graph, cycles, import-rule checks, relative imports, callers/callees/callpath, class data flow, inheritance, coupling, complexity, duplicates, dead code, dead modules, unused imports, unused dependencies, environment variables, `__all__` checks, docstring and type annotation coverage, TODO/FIXME comment audits, exception-handler audits.
+- **Local static analysis, no LLM**: repo map, diff review order, hotspots, affected tests, test map, import graph, cycles, import-rule checks, relative imports, callers/callees/callpath, class data flow, inheritance, coupling, complexity, duplicates, dead code, dead modules, unused imports, unused dependencies, environment variables, `__all__` checks, docstring and type annotation coverage, TODO/FIXME comment audits, exception-handler audits, hardcoded secret pattern audits.
 - **Type coverage**: `repowiki annotations` reports missing Python parameter and return annotations, with `--check --min-coverage PERCENT` for CI.
 - **TODO audit**: `repowiki todos` lists TODO, FIXME, HACK, XXX and BUG markers in Python comments, with JSON output and a web page.
 - **Exception audit**: `repowiki exceptions` flags bare, broad and pass-only Python exception handlers, with JSON output and a web page.
+- **Secret audit**: `repowiki secrets` scans scanned text files for common hardcoded credential patterns and literal secret assignments, redacts matched values, and supports `--check` plus a web page.
 - **History and ownership**: file owners and churn from local git history, with a bounded GitHub commits fallback for shallow clones.
 - **Every report in CLI and web UI**: run any analysis from the terminal or open its sidebar page, with rows linked into the file viewer.
 - **Chat and exports**: grounded Q&A with line citations, plus Markdown, JSON, self-contained HTML and GitHub Pages exports with incremental caching.

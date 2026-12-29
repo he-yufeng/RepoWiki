@@ -57,6 +57,7 @@ def check_installed_trace(wheel):
             "core/annotations.py",
             "core/todos.py",
             "core/exceptions.py",
+            "core/secret_audit.py",
             "server/routers/wiki.py",
             "server/routers/insights.py",
         ):
@@ -493,6 +494,31 @@ def check_installed_trace(wheel):
             {"path": "core.py", "line": 1, "column": 1, "tag": "TODO", "text": "finish endpoint"},
             {"path": "core.py", "line": 3, "column": 1, "tag": "FIXME", "text": "(owner): retry later"},
         ]
+
+        secret_token = "ghp_" + "".join(chr(65 + index % 26) for index in range(36))
+        secrets_repo = Path(work) / "wheel-secrets"
+        secrets_repo.mkdir()
+        (secrets_repo / "core.py").write_text(
+            f"token = 'placeholder-token'\ngithub = '{secret_token}'\n",
+            encoding="utf-8",
+        )
+        secrets_result = subprocess.run(
+            [str(cli), "secrets", str(secrets_repo), "--format", "json"],
+            cwd=work, env=env, capture_output=True, text=True, encoding="utf-8", check=True, timeout=20,
+        )
+        assert not secrets_result.stderr, secrets_result.stderr
+        assert secret_token not in secrets_result.stdout
+        secrets_cli = json.loads(secrets_result.stdout)
+        assert secrets_cli["counts"]["findings"] == 1
+        assert secrets_cli["counts"]["kinds"]["github-token"] == 1
+        assert secrets_cli["findings"] == [{
+            "path": "core.py", "line": 2, "column": 11, "kind": "github-token", "identifier": None,
+        }]
+        secrets_check = subprocess.run(
+            [str(cli), "secrets", str(secrets_repo), "--check"],
+            cwd=work, env=env, capture_output=True, text=True, encoding="utf-8", check=False, timeout=20,
+        )
+        assert secrets_check.returncode == 1
 
         owners_repo = Path(work) / "wheel-owners"
         owners_repo.mkdir()
@@ -1107,6 +1133,12 @@ def check_installed_trace(wheel):
             for asset in (package / "server/static/assets").glob("*.js")
         )
         assert static_ui_has_todos
+        static_ui_has_secrets = any(
+            "Scanning for hardcoded secret patterns..." in asset.read_text(encoding="utf-8", errors="ignore")
+            and "Hardcoded Secrets" in asset.read_text(encoding="utf-8", errors="ignore")
+            for asset in (package / "server/static/assets").glob("*.js")
+        )
+        assert static_ui_has_secrets
     print(json.dumps({"traceExit": result.returncode, "impactExit": impact.returncode,
                       "acyclicCheckExit": acyclic.returncode, "cycleCheckExit": cyclic.returncode,
                       "importCheckExit": checked.returncode, "importRulesExit": rules_result.returncode,
@@ -1143,6 +1175,8 @@ def check_installed_trace(wheel):
                       "staticUiHasExceptions": static_ui_has_exceptions,
                       "todosExit": todos_result.returncode,
                       "staticUiHasTodos": static_ui_has_todos,
+                      "secretsExit": secrets_result.returncode,
+                      "staticUiHasSecrets": static_ui_has_secrets,
                       "callsApiExit": calls_result.status_code, "staticUiHasCallRelations": static_ui_has_calls,
                       "hotspotsApiExit": hotspots_api.status_code, "staticUiHasHotspots": static_ui_has_hotspots,
                       "affectedApiExit": affected_api.status_code,
