@@ -101,7 +101,7 @@ repowiki trace . src/repowiki/core/graph.py src/repowiki/core/models.py --format
 repowiki callers . src/repowiki/core/graph.py:shortest_import_path --format json
 ```
 
-`callers` 查的是 Python 函数调用图，不是文件级 import 图。裸函数名有重复时，用 `文件.py:函数` 或 `文件.py:类.方法` 补全。默认只列直接调用方：JSON 返回解析后的 `symbol` 和稳定排序的 `callers` 数组；已索引但无人调用的符号返回空列表，未知符号和歧义名称报用法错误。分析覆盖同文件调用、`self.` 方法和显式 `from x import f`，不猜动态分派或任意属性调用。CLI 查询使用完整图，不受 Mermaid 展示裁剪预算影响。
+`callers` 查的是 Python 函数调用图，不是文件级 import 图。裸函数名有重复时，用 `文件.py:函数` 或 `文件.py:类.方法` 补全。默认只列直接调用方：JSON 返回解析后的 `symbol` 和稳定排序的 `callers` 数组；已索引但无人调用的符号返回空列表，未知符号和歧义名称报用法错误。分析覆盖同文件调用、`self.` 方法、显式 `from x import f`（含别名）、通过 `类.方法` 调用的导入类方法，以及通过直接 `import m [as alias]` 绑定调用的模块函数；不猜实例属性、链式属性、动态分派或局部名字遮蔽。CLI 查询使用完整图，不受 Mermaid 展示裁剪预算影响。
 
 加 `--transitive` 可以沿调用继续追到间接调用方：
 
