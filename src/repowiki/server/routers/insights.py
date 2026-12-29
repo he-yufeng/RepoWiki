@@ -534,6 +534,21 @@ def get_exceptions(project_id: str):
     return payload
 
 
+@router.get("/project/{project_id}/secrets")
+def get_secrets(project_id: str):
+    """Static hardcoded-secret pattern audit, the same as `repowiki secrets`."""
+    project, err = _project_or_404(project_id)
+    if err:
+        return err
+
+    from repowiki.core.secret_audit import build_secret_report, serialize_secrets
+
+    payload = serialize_secrets(build_secret_report(project), project.name)
+    if project.coverage is not None and project.coverage.partial:
+        payload["partial_coverage"] = project.coverage.summary_line()
+    return payload
+
+
 @router.get("/project/{project_id}/duplicates")
 def get_duplicates(project_id: str):
     """Cross-file duplicate Python function bodies, the same as `repowiki duplicates`."""
