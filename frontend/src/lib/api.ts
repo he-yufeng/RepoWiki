@@ -894,3 +894,32 @@ export async function getSecrets(projectId: string): Promise<SecretsResponse> {
   const res = await fetch(`${BASE}/project/${projectId}/secrets`, { headers: getHeaders() });
   return res.json();
 }
+
+export interface DebuggerFindingEntry {
+  path: string;
+  line: number;
+  column: number;
+  kind: string;
+}
+
+export interface DebuggersResponse {
+  root: string;
+  counts: {
+    python_files: number;
+    script_files: number;
+    files_analyzed: number;
+    findings: number;
+    kinds: Record<string, number>;
+    parse_errors: number;
+  };
+  findings: DebuggerFindingEntry[];
+  parse_errors: { path: string; line: number; error: string }[];
+  notes: string;
+  partial_coverage?: string;
+  error?: string;
+}
+
+export async function getDebuggers(projectId: string): Promise<DebuggersResponse> {
+  const res = await fetch(`${BASE}/project/${projectId}/debuggers`, { headers: getHeaders() });
+  return res.json();
+}
