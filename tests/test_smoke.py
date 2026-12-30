@@ -58,6 +58,7 @@ def check_installed_trace(wheel):
             "core/todos.py",
             "core/exceptions.py",
             "core/secret_audit.py",
+            "core/debuggers.py",
             "server/routers/wiki.py",
             "server/routers/insights.py",
         ):
@@ -519,6 +520,31 @@ def check_installed_trace(wheel):
             cwd=work, env=env, capture_output=True, text=True, encoding="utf-8", check=False, timeout=20,
         )
         assert secrets_check.returncode == 1
+
+        debuggers_repo = Path(work) / "wheel-debuggers"
+        debuggers_repo.mkdir()
+        (debuggers_repo / "core.py").write_text(
+            "import pdb\npdb.set_trace()\nbreakpoint()\n",
+            encoding="utf-8",
+        )
+        debuggers_result = subprocess.run(
+            [str(cli), "debuggers", str(debuggers_repo), "--format", "json"],
+            cwd=work, env=env, capture_output=True, text=True, encoding="utf-8", check=True, timeout=20,
+        )
+        assert not debuggers_result.stderr, debuggers_result.stderr
+        debuggers_cli = json.loads(debuggers_result.stdout)
+        assert debuggers_cli["counts"]["findings"] == 2
+        assert debuggers_cli["counts"]["kinds"]["set_trace"] == 1
+        assert debuggers_cli["counts"]["kinds"]["breakpoint"] == 1
+        assert debuggers_cli["findings"] == [
+            {"path": "core.py", "line": 2, "column": 1, "kind": "set_trace"},
+            {"path": "core.py", "line": 3, "column": 1, "kind": "breakpoint"},
+        ]
+        debuggers_check = subprocess.run(
+            [str(cli), "debuggers", str(debuggers_repo), "--check"],
+            cwd=work, env=env, capture_output=True, text=True, encoding="utf-8", check=False, timeout=20,
+        )
+        assert debuggers_check.returncode == 1
 
         owners_repo = Path(work) / "wheel-owners"
         owners_repo.mkdir()
@@ -1139,6 +1165,12 @@ def check_installed_trace(wheel):
             for asset in (package / "server/static/assets").glob("*.js")
         )
         assert static_ui_has_secrets
+        static_ui_has_debuggers = any(
+            "Scanning for leftover debugger entry points..." in asset.read_text(encoding="utf-8", errors="ignore")
+            and "Debuggers" in asset.read_text(encoding="utf-8", errors="ignore")
+            for asset in (package / "server/static/assets").glob("*.js")
+        )
+        assert static_ui_has_debuggers
     print(json.dumps({"traceExit": result.returncode, "impactExit": impact.returncode,
                       "acyclicCheckExit": acyclic.returncode, "cycleCheckExit": cyclic.returncode,
                       "importCheckExit": checked.returncode, "importRulesExit": rules_result.returncode,
