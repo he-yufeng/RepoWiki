@@ -87,6 +87,7 @@ export default function WikiView() {
         onTodos={() => navigate(`/project/${id}/todos`)}
         onSecrets={() => navigate(`/project/${id}/secrets`)}
         onDebuggers={() => navigate(`/project/${id}/debuggers`)}
+        onMutableDefaults={() => navigate(`/project/${id}/mutable-defaults`)}
       />
 
       {/* main content */}

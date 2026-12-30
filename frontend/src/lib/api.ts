@@ -923,3 +923,33 @@ export async function getDebuggers(projectId: string): Promise<DebuggersResponse
   const res = await fetch(`${BASE}/project/${projectId}/debuggers`, { headers: getHeaders() });
   return res.json();
 }
+
+export interface MutableDefaultFindingEntry {
+  path: string;
+  line: number;
+  column: number;
+  function: string;
+  argument: string;
+  kind: string;
+}
+
+export interface MutableDefaultsResponse {
+  root: string;
+  counts: {
+    python_files: number;
+    files_analyzed: number;
+    findings: number;
+    kinds: Record<string, number>;
+    parse_errors: number;
+  };
+  findings: MutableDefaultFindingEntry[];
+  parse_errors: { path: string; line: number; error: string }[];
+  notes: string;
+  partial_coverage?: string;
+  error?: string;
+}
+
+export async function getMutableDefaults(projectId: string): Promise<MutableDefaultsResponse> {
+  const res = await fetch(`${BASE}/project/${projectId}/mutable-defaults`, { headers: getHeaders() });
+  return res.json();
+}

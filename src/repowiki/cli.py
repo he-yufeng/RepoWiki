@@ -772,6 +772,63 @@ def debugger_audit(repo: str, fmt: str, check: bool):
             click.get_current_context().exit(2)
 
 
+@cli.command(name="mutable-defaults")
+@click.argument("repo", type=click.Path(exists=True, file_okay=False))
+@click.option("--format", "fmt", type=click.Choice(["text", "json"]), default="text", show_default=True)
+@click.option("--check", is_flag=True, help="Exit 1 for findings, or 2 for partial coverage with none found")
+def mutable_defaults_audit(repo: str, fmt: str, check: bool):
+    """Audit Python functions for mutable default arguments."""
+    import json
+
+    from repowiki.core.models import ProjectContext, ScanReport
+    from repowiki.core.mutable_defaults import (
+        build_mutable_defaults_report,
+        serialize_mutable_defaults,
+    )
+    from repowiki.core.scanner import scan_directory
+
+    scan_report = ScanReport()
+    files = scan_directory(repo, report=scan_report)
+    report = build_mutable_defaults_report(ProjectContext(name=repo, root=repo, files=files))
+    partial = []
+    if scan_report.partial:
+        partial.append(scan_report.summary_line())
+        click.echo(f"Partial coverage: {scan_report.summary_line()}", err=True)
+    for error in report.parse_errors:
+        click.echo(f"Python parse skipped {error['path']}: {error['error']}", err=True)
+    if report.parse_errors:
+        partial.append(f"{len(report.parse_errors)} Python file(s) could not be parsed")
+
+    payload = serialize_mutable_defaults(report, repo)
+    if partial:
+        payload["partial_coverage"] = "; ".join(partial)
+    if fmt == "json":
+        click.echo(json.dumps(payload, ensure_ascii=False))
+    else:
+        counts = payload["counts"]
+        if not payload["findings"]:
+            click.echo(
+                f"No mutable default arguments found in {counts['files_analyzed']} scanned file(s)."
+            )
+        else:
+            click.echo(
+                f"Mutable default arguments: {counts['findings']} finding(s) across "
+                f"{counts['files_analyzed']} scanned file(s):"
+            )
+            for item in payload["findings"]:
+                click.echo(
+                    f"  {item['path']}:{item['line']}:{item['column']}  "
+                    f"[{item['kind']}] {item['function']}({item['argument']})"
+                )
+        click.echo(payload["notes"])
+
+    if check:
+        if payload["findings"]:
+            click.get_current_context().exit(1)
+        if partial:
+            click.get_current_context().exit(2)
+
+
 @cli.command(name="secrets")
 @click.argument("repo", type=click.Path(exists=True, file_okay=False))
 @click.option("--format", "fmt", type=click.Choice(["text", "json"]), default="text", show_default=True)

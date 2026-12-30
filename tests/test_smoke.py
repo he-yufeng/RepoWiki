@@ -59,6 +59,7 @@ def check_installed_trace(wheel):
             "core/exceptions.py",
             "core/secret_audit.py",
             "core/debuggers.py",
+            "core/mutable_defaults.py",
             "server/routers/wiki.py",
             "server/routers/insights.py",
         ):
@@ -545,6 +546,34 @@ def check_installed_trace(wheel):
             cwd=work, env=env, capture_output=True, text=True, encoding="utf-8", check=False, timeout=20,
         )
         assert debuggers_check.returncode == 1
+
+        mutable_repo = Path(work) / "wheel-mutable-defaults"
+        mutable_repo.mkdir()
+        (mutable_repo / "core.py").write_text(
+            "from collections import deque\n\ndef handler(a=[], *, b=deque()):\n    return a\n",
+            encoding="utf-8",
+        )
+        mutable_result = subprocess.run(
+            [str(cli), "mutable-defaults", str(mutable_repo), "--format", "json"],
+            cwd=work, env=env, capture_output=True, text=True, encoding="utf-8", check=True, timeout=20,
+        )
+        assert not mutable_result.stderr, mutable_result.stderr
+        mutable_cli = json.loads(mutable_result.stdout)
+        assert mutable_cli["counts"]["findings"] == 2
+        assert mutable_cli["counts"]["kinds"]["list"] == 1
+        assert mutable_cli["counts"]["kinds"]["deque"] == 1
+        assert [
+            (item["path"], item["line"], item["function"], item["argument"], item["kind"])
+            for item in mutable_cli["findings"]
+        ] == [
+            ("core.py", 3, "handler", "a", "list"),
+            ("core.py", 3, "handler", "b", "deque"),
+        ]
+        mutable_check = subprocess.run(
+            [str(cli), "mutable-defaults", str(mutable_repo), "--check"],
+            cwd=work, env=env, capture_output=True, text=True, encoding="utf-8", check=False, timeout=20,
+        )
+        assert mutable_check.returncode == 1
 
         owners_repo = Path(work) / "wheel-owners"
         owners_repo.mkdir()
@@ -1171,6 +1200,12 @@ def check_installed_trace(wheel):
             for asset in (package / "server/static/assets").glob("*.js")
         )
         assert static_ui_has_debuggers
+        static_ui_has_mutable_defaults = any(
+            "Scanning for mutable default arguments..." in asset.read_text(encoding="utf-8", errors="ignore")
+            and "Mutable defaults" in asset.read_text(encoding="utf-8", errors="ignore")
+            for asset in (package / "server/static/assets").glob("*.js")
+        )
+        assert static_ui_has_mutable_defaults
     print(json.dumps({"traceExit": result.returncode, "impactExit": impact.returncode,
                       "acyclicCheckExit": acyclic.returncode, "cycleCheckExit": cyclic.returncode,
                       "importCheckExit": checked.returncode, "importRulesExit": rules_result.returncode,
