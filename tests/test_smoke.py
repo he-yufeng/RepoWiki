@@ -60,6 +60,7 @@ def check_installed_trace(wheel):
             "core/secret_audit.py",
             "core/debuggers.py",
             "core/mutable_defaults.py",
+            "core/unsafe_calls.py",
             "server/routers/wiki.py",
             "server/routers/insights.py",
         ):
@@ -574,6 +575,38 @@ def check_installed_trace(wheel):
             cwd=work, env=env, capture_output=True, text=True, encoding="utf-8", check=False, timeout=20,
         )
         assert mutable_check.returncode == 1
+
+        unsafe_repo = Path(work) / "wheel-unsafe-calls"
+        unsafe_repo.mkdir()
+        (unsafe_repo / "core.py").write_text(
+            "import os\nimport pickle\nimport subprocess\n"
+            "os.system('ls')\nsubprocess.run(['ls'], shell=True)\n"
+            "subprocess.run(['ls'])\npickle.loads(b'')\n",
+            encoding="utf-8",
+        )
+        unsafe_result = subprocess.run(
+            [str(cli), "unsafe-calls", str(unsafe_repo), "--format", "json"],
+            cwd=work, env=env, capture_output=True, text=True, encoding="utf-8", check=True, timeout=20,
+        )
+        assert not unsafe_result.stderr, unsafe_result.stderr
+        unsafe_cli = json.loads(unsafe_result.stdout)
+        assert unsafe_cli["counts"]["findings"] == 3
+        assert unsafe_cli["counts"]["kinds"] == {
+            "eval": 0, "exec": 0, "shell": 2, "deserialization": 1,
+        }
+        assert [
+            (item["path"], item["line"], item["kind"], item["function"])
+            for item in unsafe_cli["findings"]
+        ] == [
+            ("core.py", 4, "shell", "os.system"),
+            ("core.py", 5, "shell", "subprocess.run"),
+            ("core.py", 7, "deserialization", "pickle.loads"),
+        ]
+        unsafe_check = subprocess.run(
+            [str(cli), "unsafe-calls", str(unsafe_repo), "--check"],
+            cwd=work, env=env, capture_output=True, text=True, encoding="utf-8", check=False, timeout=20,
+        )
+        assert unsafe_check.returncode == 1
 
         owners_repo = Path(work) / "wheel-owners"
         owners_repo.mkdir()
@@ -1236,6 +1269,12 @@ def check_installed_trace(wheel):
             for asset in (package / "server/static/assets").glob("*.js")
         )
         assert static_ui_has_mutable_defaults
+        static_ui_has_unsafe_calls = any(
+            "Scanning for unsafe call candidates..." in asset.read_text(encoding="utf-8", errors="ignore")
+            and "Unsafe calls" in asset.read_text(encoding="utf-8", errors="ignore")
+            for asset in (package / "server/static/assets").glob("*.js")
+        )
+        assert static_ui_has_unsafe_calls
         static_ui_has_cards_github = any(
             "Local history is too thin for card hotspots" in asset.read_text(encoding="utf-8", errors="ignore")
             and "Use GitHub history" in asset.read_text(encoding="utf-8", errors="ignore")
