@@ -32,6 +32,7 @@ import TodosView from "./pages/TodosView";
 import SecretsView from "./pages/SecretsView";
 import DebuggersView from "./pages/DebuggersView";
 import MutableDefaultsView from "./pages/MutableDefaultsView";
+import UnsafeCallsView from "./pages/UnsafeCallsView";
 
 export default function App() {
   return (
@@ -70,6 +71,7 @@ export default function App() {
         <Route path="/project/:id/secrets" element={<SecretsView />} />
         <Route path="/project/:id/debuggers" element={<DebuggersView />} />
         <Route path="/project/:id/mutable-defaults" element={<MutableDefaultsView />} />
+        <Route path="/project/:id/unsafe-calls" element={<UnsafeCallsView />} />
       </Routes>
     </BrowserRouter>
   );

@@ -969,3 +969,32 @@ export async function getMutableDefaults(projectId: string): Promise<MutableDefa
   const res = await fetch(`${BASE}/project/${projectId}/mutable-defaults`, { headers: getHeaders() });
   return res.json();
 }
+
+export interface UnsafeCallFindingEntry {
+  path: string;
+  line: number;
+  column: number;
+  kind: string;
+  function: string;
+}
+
+export interface UnsafeCallsResponse {
+  root: string;
+  counts: {
+    python_files: number;
+    files_analyzed: number;
+    findings: number;
+    kinds: Record<string, number>;
+    parse_errors: number;
+  };
+  findings: UnsafeCallFindingEntry[];
+  parse_errors: { path: string; line: number; error: string }[];
+  notes: string;
+  partial_coverage?: string;
+  error?: string;
+}
+
+export async function getUnsafeCalls(projectId: string): Promise<UnsafeCallsResponse> {
+  const res = await fetch(`${BASE}/project/${projectId}/unsafe-calls`, { headers: getHeaders() });
+  return res.json();
+}
