@@ -14,7 +14,7 @@ from datetime import datetime, timedelta, timezone
 
 from repowiki.core.churn import MIN_CHURN_COMMITS, file_churn
 from repowiki.core.github_history import MAX_GITHUB_FILES, file_commit_counts
-from repowiki.core.graph import DependencyGraph
+from repowiki.core.graph import DependencyGraph, _get_module
 
 _SINCE_DAYS_RE = re.compile(r"^([1-9]\d*)d$")
 _SINCE_DATE_RE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
@@ -151,3 +151,86 @@ def build_hotspot_report(
     report.source = "github"
     report.queried_files = len(candidates)
     return report
+
+
+@dataclass
+class CardHotspotFill:
+    """per-module hotspots derived from bounded GitHub commit counts."""
+
+    hotspots: dict[str, list[tuple[str, int]]] = field(default_factory=dict)
+    queried_files: int = 0
+
+
+def card_hotspot_candidates(
+    graph: DependencyGraph,
+    modules: list[str],
+    limit: int = MAX_GITHUB_FILES,
+) -> list[str]:
+    """Pick at most `limit` indexed files for per-module GitHub commit counts.
+
+    Requests are spread round-robin across the cards so a small budget still
+    reaches every module; within a module, files with more direct importers
+    come first and the path breaks ties. Only files in the scanned import
+    graph qualify, matching the local hotspot ranking.
+    """
+    if limit <= 0:
+        return []
+    ordered_modules = list(dict.fromkeys(modules))
+    grouped: dict[str, list[str]] = {module: [] for module in ordered_modules}
+    for path in graph.graph.nodes:
+        module = _get_module(path)
+        if module in grouped:
+            grouped[module].append(path)
+    for paths in grouped.values():
+        paths.sort(key=lambda path: (-graph.graph.in_degree(path), path))
+    picked: list[str] = []
+    while len(picked) < limit:
+        progressed = False
+        for module in ordered_modules:
+            bucket = grouped[module]
+            if not bucket:
+                continue
+            picked.append(bucket.pop(0))
+            progressed = True
+            if len(picked) == limit:
+                break
+        if not progressed:
+            break
+    return picked
+
+
+def github_card_hotspots(
+    graph: DependencyGraph,
+    modules: list[str],
+    github_repo: tuple[str, str],
+    *,
+    token: str | None = None,
+    limit: int = MAX_GITHUB_FILES,
+    per_module: int = 3,
+) -> CardHotspotFill | None:
+    """Per-module hotspots from at most `limit` GitHub commit-count requests.
+
+    Returns None when any request fails so a partial count never turns into a
+    ranking. Only candidate files count, files with zero commits are left out,
+    and each module is capped at `per_module` paths sorted by touches then path.
+    """
+    candidates = card_hotspot_candidates(graph, modules, limit=limit)
+    if not candidates:
+        return CardHotspotFill()
+    counts = file_commit_counts(github_repo[0], github_repo[1], candidates, token=token)
+    if counts is None:
+        return None
+    candidate_set = set(candidates)
+    hotspots: dict[str, list[tuple[str, int]]] = {}
+    for module in dict.fromkeys(modules):
+        ranked = sorted(
+            (
+                (path, touches)
+                for path, touches in counts.items()
+                if path in candidate_set and touches > 0 and _get_module(path) == module
+            ),
+            key=lambda item: (-item[1], item[0]),
+        )
+        if ranked and per_module > 0:
+            hotspots[module] = ranked[:per_module]
+    return CardHotspotFill(hotspots=hotspots, queried_files=len(candidates))

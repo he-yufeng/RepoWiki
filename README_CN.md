@@ -67,7 +67,7 @@ repowiki serve ./my-project   # 可选：启动时直接加载一个项目
 - **密钥审计**：`repowiki secrets` 扫描已纳入的文本文件，查找常见硬编码凭据格式和字面量密钥赋值，输出时隐藏匹配值，支持 `--check` 和 Web 页面。
 - **调试入口审计**：`repowiki debuggers` 查找 Python 的 `breakpoint()` / pdb 类入口，以及 JavaScript/TypeScript 行首的 `debugger` 语句，提供 JSON 输出、`--check` 和 Web 页面。
 - **可变默认参数审计**：`repowiki mutable-defaults` 标出 Python 参数默认值中的可变字面量、推导式和集合构造调用，提供 JSON 输出、`--check` 和 Web 页面。
-- **历史与归属**：从本地 git 历史统计文件作者和改动热点；浅克隆可限次调用 GitHub commits API。
+- **历史与归属**：从本地 git 历史统计文件作者和改动热点；浅克隆可限次调用 GitHub commits API，补齐热点排行与知识卡片热点。
 - **CLI 与 Web 同一份报告**：每个静态报告都有终端命令、API 和侧栏页面，行项目可直达文件查看器。
 - **问答与导出**：带行号和来源的终端/网页问答，支持 Markdown、JSON、自包含 HTML 与 GitHub Pages 导出，重扫有增量缓存。
 

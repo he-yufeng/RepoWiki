@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import os
+
 from fastapi import APIRouter
 
 from repowiki.server.app import get_projects
@@ -113,9 +115,16 @@ async def get_call_relations(project_id: str, symbol: str):
 
 
 @router.get("/project/{project_id}/cards")
-async def get_cards(project_id: str):
-    """get the structured knowledge cards (same data the cards page renders)."""
+def get_cards(project_id: str, github_history: bool = False):
+    """get the structured knowledge cards (same data the cards page renders).
+
+    When local history is too thin for churn hotspots, `github_history=true`
+    fills them from the origin's GitHub commit counts through the same bounded
+    per-file request cap as `repowiki hotspots --github-history`.
+    """
     import dataclasses
+
+    from repowiki.core.churn import MIN_CHURN_COMMITS, file_churn
 
     projects = get_projects()
     proj = projects.get(project_id)
@@ -123,9 +132,46 @@ async def get_cards(project_id: str):
         return {"error": "Wiki not ready"}
 
     wiki = proj["wiki"]
+    project = proj.get("project")
+    cards = [dataclasses.asdict(card) for card in getattr(wiki, "cards", [])]
+    commits = file_churn(project.root)[1] if project is not None else 0
+    source: str | None = "local" if commits >= MIN_CHURN_COMMITS else None
+    github_available = False
+    queried_files: int | None = None
+    if project is not None and commits < MIN_CHURN_COMMITS:
+        from repowiki.core.github_history import github_origin
+
+        github_repo = github_origin(project.root)
+        github_available = github_repo is not None
+        if github_history and github_repo is not None:
+            from repowiki.core.graph import DependencyGraph
+            from repowiki.core.hotspots import github_card_hotspots
+
+            token = os.environ.get("GITHUB_TOKEN") or os.environ.get("GH_TOKEN")
+            fill = github_card_hotspots(
+                DependencyGraph.build_from_project(project),
+                [card["name"] for card in cards],
+                github_repo,
+                token=token,
+            )
+            if fill is not None and fill.queried_files > 0:
+                for card in cards:
+                    card["hotspots"] = fill.hotspots.get(card["name"], [])
+                source = "github"
+                queried_files = fill.queried_files
+    hotspots_meta = {
+        "source": source,
+        "commits": commits,
+        "available": source is not None,
+        "min_commits": MIN_CHURN_COMMITS,
+        "github_history_available": github_available,
+    }
+    if queried_files is not None:
+        hotspots_meta["queried_files"] = queried_files
     return {
         "project_name": wiki.project_name,
-        "cards": [dataclasses.asdict(card) for card in getattr(wiki, "cards", [])],
+        "cards": cards,
+        "hotspots": hotspots_meta,
     }
 
 
