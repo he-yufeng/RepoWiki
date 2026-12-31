@@ -789,6 +789,7 @@ def check_installed_trace(wheel):
         from repowiki.core.cache import Cache
         from repowiki.core.models import FileInfo, ProjectContext
         from repowiki.core.scanner import scan_directory
+        from repowiki.core.wiki_builder import ModuleCard, Wiki
         from repowiki.server import app as app_module
         from repowiki.server.models import ProjectInfo
 
@@ -807,6 +808,20 @@ def check_installed_trace(wheel):
             ],
         )
         app_module.Cache = lambda: Cache(Path(work) / "cache.db")
+        cards_root = Path(work) / "cards-fixture"
+        cards_root.mkdir()
+        cards_project = ProjectContext(
+            name="wheel-cards", root=str(cards_root), files=project_context.files
+        )
+        cards_wiki = Wiki(
+            project_name="wheel-cards",
+            cards=[
+                ModuleCard(
+                    name="service", purpose="service package", file_count=1,
+                    page_id="modules/service",
+                )
+            ],
+        )
         dataflow_context = ProjectContext(
             name="wheel-dataflow",
             root=str(dataflow_repo),
@@ -861,6 +876,12 @@ def check_installed_trace(wheel):
             "info": ProjectInfo(id="wheel-fixture", name="wheel-fixture", status="done"),
             "wiki": None,
             "project": project_context,
+            "progress": [],
+        }
+        app_module._projects["wheel-cards"] = {
+            "info": ProjectInfo(id="wheel-cards", name="wheel-cards", status="done"),
+            "wiki": cards_wiki,
+            "project": cards_project,
             "progress": [],
         }
         app_module._projects["wheel-dataflow"] = {
@@ -928,6 +949,7 @@ def check_installed_trace(wheel):
                 "/api/project/wheel-fixture/calls", params={"symbol": f"{middle}:evaluate"}
             )
             hotspots_api = client.get("/api/project/wheel-fixture/hotspots")
+            cards_api = client.get("/api/project/wheel-cards/cards")
             affected_api = client.post(
                 "/api/project/wheel-fixture/affected-tests",
                 json={"files": [leaf], "explain": True},
@@ -953,6 +975,14 @@ def check_installed_trace(wheel):
         assert hotspots_api.json() == {
             "root": "wheel-fixture", "commits": 0, "source": None, "available": False,
             "min_commits": 10, "entries": [],
+        }
+        assert cards_api.status_code == 200
+        cards_payload = cards_api.json()
+        assert cards_payload["project_name"] == "wheel-cards"
+        assert cards_payload["cards"][0]["name"] == "service"
+        assert cards_payload["hotspots"] == {
+            "source": None, "commits": 0, "available": False, "min_commits": 10,
+            "github_history_available": False,
         }
         assert affected_api.status_code == 200
         assert affected_api.json()["changed"] == [{
@@ -1206,6 +1236,12 @@ def check_installed_trace(wheel):
             for asset in (package / "server/static/assets").glob("*.js")
         )
         assert static_ui_has_mutable_defaults
+        static_ui_has_cards_github = any(
+            "Local history is too thin for card hotspots" in asset.read_text(encoding="utf-8", errors="ignore")
+            and "Use GitHub history" in asset.read_text(encoding="utf-8", errors="ignore")
+            for asset in (package / "server/static/assets").glob("*.js")
+        )
+        assert static_ui_has_cards_github
     print(json.dumps({"traceExit": result.returncode, "impactExit": impact.returncode,
                       "acyclicCheckExit": acyclic.returncode, "cycleCheckExit": cyclic.returncode,
                       "importCheckExit": checked.returncode, "importRulesExit": rules_result.returncode,
@@ -1246,6 +1282,7 @@ def check_installed_trace(wheel):
                       "staticUiHasSecrets": static_ui_has_secrets,
                       "callsApiExit": calls_result.status_code, "staticUiHasCallRelations": static_ui_has_calls,
                       "hotspotsApiExit": hotspots_api.status_code, "staticUiHasHotspots": static_ui_has_hotspots,
+                      "cardsApiExit": cards_api.status_code, "staticUiHasCardsGithub": static_ui_has_cards_github,
                       "affectedApiExit": affected_api.status_code,
                       "staticUiHasAffectedTests": static_ui_has_affected_tests,
                       "dataflowApiExit": dataflow_api.status_code,

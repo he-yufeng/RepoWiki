@@ -67,7 +67,7 @@ RepoWiki respects `.gitignore` and `.repowikiignore` during scans. It also skips
 - **Secret audit**: `repowiki secrets` scans scanned text files for common hardcoded credential patterns and literal secret assignments, redacts matched values, and supports `--check` plus a web page.
 - **Debugger audit**: `repowiki debuggers` finds Python `breakpoint()`/pdb-style entry points and line-leading JavaScript/TypeScript `debugger` statements, with JSON output, `--check` and a web page.
 - **Mutable default audit**: `repowiki mutable-defaults` flags mutable literals, comprehensions and collection constructors used as Python default arguments, with JSON output, `--check` and a web page.
-- **History and ownership**: file owners and churn from local git history, with a bounded GitHub commits fallback for shallow clones.
+- **History and ownership**: file owners and churn from local git history, with a bounded GitHub commits fallback for shallow clones and knowledge-card hotspots.
 - **Every report in CLI and web UI**: run any analysis from the terminal or open its sidebar page, with rows linked into the file viewer.
 - **Chat and exports**: grounded Q&A with line citations, plus Markdown, JSON, self-contained HTML and GitHub Pages exports with incremental caching.
 

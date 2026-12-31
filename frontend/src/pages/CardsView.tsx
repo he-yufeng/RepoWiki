@@ -2,7 +2,7 @@ import { useEffect, useState } from "react";
 import { useParams, Link, useNavigate } from "react-router-dom";
 import { useWikiStore } from "../stores/wiki";
 import { getCards } from "../lib/api";
-import type { ModuleCard } from "../lib/api";
+import type { CardsHotspotsInfo, ModuleCard } from "../lib/api";
 
 export default function CardsView() {
   const { id } = useParams<{ id: string }>();
@@ -17,6 +17,9 @@ export default function CardsView() {
     navigate(`/project/${id}`);
   };
   const [error, setError] = useState("");
+  const [hotspotsMeta, setHotspotsMeta] = useState<CardsHotspotsInfo | null>(null);
+  const [loadingGithub, setLoadingGithub] = useState(false);
+  const [githubTried, setGithubTried] = useState(false);
 
   useEffect(() => {
     if (!id) return;
@@ -25,9 +28,30 @@ export default function CardsView() {
       else {
         setCards(r.cards);
         setProjectName(r.project_name);
+        setHotspotsMeta(r.hotspots ?? null);
       }
     });
   }, [id]);
+
+  const loadGithubHistory = () => {
+    if (!id || loadingGithub) return;
+    setLoadingGithub(true);
+    setGithubTried(false);
+    getCards(id, { githubHistory: true })
+      .then((r) => {
+        setLoadingGithub(false);
+        if (!r || r.error || !r.hotspots?.available) {
+          setGithubTried(true);
+          return;
+        }
+        setCards(r.cards);
+        setHotspotsMeta(r.hotspots);
+      })
+      .catch(() => {
+        setLoadingGithub(false);
+        setGithubTried(true);
+      });
+  };
 
   return (
     <div className="min-h-screen bg-white flex flex-col">
@@ -45,11 +69,46 @@ export default function CardsView() {
         {cards && (
           <span className="text-xs text-slate-400">
             {projectName} · {cards.length} modules · pick a card, then open the full module page
+            {hotspotsMeta?.source === "local"
+              ? ` · hotspots from ${hotspotsMeta.commits} commits`
+              : ""}
+            {hotspotsMeta?.source === "github"
+              ? ` · hotspots from GitHub commit counts for ${hotspotsMeta.queried_files ?? 0} files`
+              : ""}
           </span>
         )}
       </div>
 
       <div className="flex-1 overflow-auto px-6 py-4">
+        {cards &&
+          cards.length > 0 &&
+          hotspotsMeta &&
+          !hotspotsMeta.available &&
+          (hotspotsMeta.github_history_available || githubTried) && (
+            <div className="mb-4 max-w-2xl rounded-lg border border-slate-200 px-4 py-3 text-sm text-slate-600">
+              {githubTried ? (
+                <p>
+                  GitHub history could not be loaded for this repository. A private repository
+                  needs a server-side GITHUB_TOKEN, and the checkout must have a GitHub origin.
+                </p>
+              ) : (
+                <>
+                  <p>
+                    Local history is too thin for card hotspots: {hotspotsMeta.commits} commit
+                    {hotspotsMeta.commits === 1 ? "" : "s"} scanned; hotspots need at least{" "}
+                    {hotspotsMeta.min_commits}.
+                  </p>
+                  <button
+                    onClick={loadGithubHistory}
+                    disabled={loadingGithub}
+                    className="mt-3 rounded-md border border-slate-300 px-3 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-100 disabled:opacity-60"
+                  >
+                    {loadingGithub ? "Loading GitHub history..." : "Use GitHub history"}
+                  </button>
+                </>
+              )}
+            </div>
+          )}
         {error ? (
           <p className="text-sm text-red-600">{error}</p>
         ) : !cards ? (

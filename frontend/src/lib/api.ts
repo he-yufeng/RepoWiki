@@ -1,3 +1,4 @@
+import { cardsQuery } from "./cards.mts";
 import { hotspotsQuery } from "./hotspots.mts";
 import { ownersQuery } from "./owners.mts";
 
@@ -272,14 +273,29 @@ export interface ModuleCard {
   page_id: string;
 }
 
+export interface CardsHotspotsInfo {
+  source: "local" | "github" | null;
+  commits: number;
+  available: boolean;
+  min_commits: number;
+  github_history_available: boolean;
+  queried_files?: number;
+}
+
 export interface CardsResponse {
   project_name: string;
   cards: ModuleCard[];
+  hotspots?: CardsHotspotsInfo;
   error?: string;
 }
 
-export async function getCards(projectId: string): Promise<CardsResponse> {
-  const res = await fetch(`${BASE}/project/${projectId}/cards`, { headers: getHeaders() });
+export async function getCards(
+  projectId: string,
+  options: { githubHistory?: boolean } = {},
+): Promise<CardsResponse> {
+  const res = await fetch(`${BASE}/project/${projectId}/cards${cardsQuery(options)}`, {
+    headers: getHeaders(),
+  });
   return res.json();
 }
 
