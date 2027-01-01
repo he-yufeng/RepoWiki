@@ -998,3 +998,32 @@ export async function getUnsafeCalls(projectId: string): Promise<UnsafeCallsResp
   const res = await fetch(`${BASE}/project/${projectId}/unsafe-calls`, { headers: getHeaders() });
   return res.json();
 }
+
+export interface WeakHashFindingEntry {
+  path: string;
+  line: number;
+  column: number;
+  algorithm: string;
+  function: string;
+}
+
+export interface WeakHashesResponse {
+  root: string;
+  counts: {
+    python_files: number;
+    files_analyzed: number;
+    findings: number;
+    algorithms: Record<string, number>;
+    parse_errors: number;
+  };
+  findings: WeakHashFindingEntry[];
+  parse_errors: { path: string; line: number; error: string }[];
+  notes: string;
+  partial_coverage?: string;
+  error?: string;
+}
+
+export async function getWeakHashes(projectId: string): Promise<WeakHashesResponse> {
+  const res = await fetch(`${BASE}/project/${projectId}/weak-hashes`, { headers: getHeaders() });
+  return res.json();
+}
