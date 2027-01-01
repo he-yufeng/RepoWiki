@@ -61,6 +61,7 @@ def check_installed_trace(wheel):
             "core/debuggers.py",
             "core/mutable_defaults.py",
             "core/unsafe_calls.py",
+            "core/weak_hashes.py",
             "server/routers/wiki.py",
             "server/routers/insights.py",
         ):
@@ -607,6 +608,35 @@ def check_installed_trace(wheel):
             cwd=work, env=env, capture_output=True, text=True, encoding="utf-8", check=False, timeout=20,
         )
         assert unsafe_check.returncode == 1
+
+        weak_hash_repo = Path(work) / "wheel-weak-hashes"
+        weak_hash_repo.mkdir()
+        (weak_hash_repo / "core.py").write_text(
+            "import hashlib\n"
+            "hashlib.md5(b'x')\nhashlib.new('sha1')\n"
+            "hashlib.md5(b'safe', usedforsecurity=False)\nhashlib.sha256(b'ok')\n",
+            encoding="utf-8",
+        )
+        weak_hash_result = subprocess.run(
+            [str(cli), "weak-hashes", str(weak_hash_repo), "--format", "json"],
+            cwd=work, env=env, capture_output=True, text=True, encoding="utf-8", check=True, timeout=20,
+        )
+        assert not weak_hash_result.stderr, weak_hash_result.stderr
+        weak_hash_cli = json.loads(weak_hash_result.stdout)
+        assert weak_hash_cli["counts"]["findings"] == 2
+        assert weak_hash_cli["counts"]["algorithms"] == {"md5": 1, "sha1": 1}
+        assert [
+            (item["path"], item["line"], item["algorithm"], item["function"])
+            for item in weak_hash_cli["findings"]
+        ] == [
+            ("core.py", 2, "md5", "hashlib.md5"),
+            ("core.py", 3, "sha1", "hashlib.new"),
+        ]
+        weak_hash_check = subprocess.run(
+            [str(cli), "weak-hashes", str(weak_hash_repo), "--check"],
+            cwd=work, env=env, capture_output=True, text=True, encoding="utf-8", check=False, timeout=20,
+        )
+        assert weak_hash_check.returncode == 1
 
         owners_repo = Path(work) / "wheel-owners"
         owners_repo.mkdir()
@@ -1275,6 +1305,12 @@ def check_installed_trace(wheel):
             for asset in (package / "server/static/assets").glob("*.js")
         )
         assert static_ui_has_unsafe_calls
+        static_ui_has_weak_hashes = any(
+            "Scanning for weak hash candidates..." in asset.read_text(encoding="utf-8", errors="ignore")
+            and "Weak hashes" in asset.read_text(encoding="utf-8", errors="ignore")
+            for asset in (package / "server/static/assets").glob("*.js")
+        )
+        assert static_ui_has_weak_hashes
         static_ui_has_cards_github = any(
             "Local history is too thin for card hotspots" in asset.read_text(encoding="utf-8", errors="ignore")
             and "Use GitHub history" in asset.read_text(encoding="utf-8", errors="ignore")

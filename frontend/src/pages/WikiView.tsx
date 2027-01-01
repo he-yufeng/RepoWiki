@@ -89,6 +89,7 @@ export default function WikiView() {
         onDebuggers={() => navigate(`/project/${id}/debuggers`)}
         onMutableDefaults={() => navigate(`/project/${id}/mutable-defaults`)}
         onUnsafeCalls={() => navigate(`/project/${id}/unsafe-calls`)}
+        onWeakHashes={() => navigate(`/project/${id}/weak-hashes`)}
       />
 
       {/* main content */}
