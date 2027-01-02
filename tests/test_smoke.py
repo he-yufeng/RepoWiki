@@ -62,6 +62,7 @@ def check_installed_trace(wheel):
             "core/mutable_defaults.py",
             "core/unsafe_calls.py",
             "core/weak_hashes.py",
+            "core/call_cycles.py",
             "server/routers/wiki.py",
             "server/routers/insights.py",
         ):
@@ -637,6 +638,36 @@ def check_installed_trace(wheel):
             cwd=work, env=env, capture_output=True, text=True, encoding="utf-8", check=False, timeout=20,
         )
         assert weak_hash_check.returncode == 1
+
+        call_cycle_repo = Path(work) / "wheel-call-cycles"
+        call_cycle_repo.mkdir()
+        (call_cycle_repo / "core.py").write_text(
+            "def first():\n    second()\n\ndef second():\n    first()\n\n"
+            "def recursive():\n    recursive()\n",
+            encoding="utf-8",
+        )
+        call_cycle_result = subprocess.run(
+            [str(cli), "call-cycles", str(call_cycle_repo), "--format", "json"],
+            cwd=work, env=env, capture_output=True, text=True, encoding="utf-8", check=True, timeout=20,
+        )
+        assert not call_cycle_result.stderr, call_cycle_result.stderr
+        call_cycle_cli = json.loads(call_cycle_result.stdout)
+        assert call_cycle_cli["counts"]["cycles"] == 2
+        assert call_cycle_cli["cycles"] == [
+            {
+                "functions": ["core.py:first", "core.py:second"],
+                "witness": ["core.py:first", "core.py:second", "core.py:first"],
+            },
+            {
+                "functions": ["core.py:recursive"],
+                "witness": ["core.py:recursive", "core.py:recursive"],
+            },
+        ]
+        call_cycle_check = subprocess.run(
+            [str(cli), "call-cycles", str(call_cycle_repo), "--check"],
+            cwd=work, env=env, capture_output=True, text=True, encoding="utf-8", check=False, timeout=20,
+        )
+        assert call_cycle_check.returncode == 1
 
         owners_repo = Path(work) / "wheel-owners"
         owners_repo.mkdir()
@@ -1311,6 +1342,12 @@ def check_installed_trace(wheel):
             for asset in (package / "server/static/assets").glob("*.js")
         )
         assert static_ui_has_weak_hashes
+        static_ui_has_call_cycles = any(
+            "Finding static call cycles..." in asset.read_text(encoding="utf-8", errors="ignore")
+            and "Call cycles" in asset.read_text(encoding="utf-8", errors="ignore")
+            for asset in (package / "server/static/assets").glob("*.js")
+        )
+        assert static_ui_has_call_cycles
         static_ui_has_cards_github = any(
             "Local history is too thin for card hotspots" in asset.read_text(encoding="utf-8", errors="ignore")
             and "Use GitHub history" in asset.read_text(encoding="utf-8", errors="ignore")

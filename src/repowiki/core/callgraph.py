@@ -11,6 +11,7 @@ orientation, not proof.
 from __future__ import annotations
 
 import ast
+import os
 from dataclasses import dataclass
 
 import networkx as nx
@@ -98,7 +99,13 @@ def _explicit_imports(
     return {local: target for local, (target, _name) in from_imports.items()}
 
 
-def build_call_graph(project: ProjectContext, *, cap: bool = True) -> tuple[dict[str, set[str]], set[str]]:
+def build_call_graph(
+    project: ProjectContext,
+    *,
+    cap: bool = True,
+    include_self: bool = False,
+    parse_errors: list[dict] | None = None,
+) -> tuple[dict[str, set[str]], set[str]]:
     """Return caller -> callee edges and every indexed definition node."""
     py_files = [f for f in project.files if f.language == "python" and (f.content or f.preview)]
     path_set = {f.path for f in project.files}
@@ -111,7 +118,14 @@ def build_call_graph(project: ProjectContext, *, cap: bool = True) -> tuple[dict
     for f in py_files:
         try:
             tree = ast.parse(f.content or f.preview or "")
-        except SyntaxError:
+        except (SyntaxError, ValueError, MemoryError) as exc:
+            if parse_errors is not None:
+                line = getattr(exc, "lineno", None)
+                parse_errors.append({
+                    "path": f.path.replace(os.sep, "/"),
+                    "line": line if isinstance(line, int) and line > 0 else 1,
+                    "error": "invalid Python syntax",
+                })
             continue
         trees[f.path] = tree
         defs = _collect_defs(tree, f.path)
@@ -199,7 +213,7 @@ def build_call_graph(project: ProjectContext, *, cap: bool = True) -> tuple[dict
                         target = resolve_member(
                             receiver, node.func.attr, from_imports, module_imports,
                         )
-                if target and target != d.node_id:
+                if target and (include_self or target != d.node_id):
                     edges.setdefault(d.node_id, set()).add(target)
 
     if not cap:
@@ -225,9 +239,11 @@ def build_call_graph(project: ProjectContext, *, cap: bool = True) -> tuple[dict
     return {s: ds for s, ds in pruned.items() if ds}, set(by_id)
 
 
-def build_call_edges(project: ProjectContext, *, cap: bool = True) -> dict[str, set[str]]:
+def build_call_edges(
+    project: ProjectContext, *, cap: bool = True, include_self: bool = False,
+) -> dict[str, set[str]]:
     """Return caller node id -> set of callee node ids for Python files."""
-    return build_call_graph(project, cap=cap)[0]
+    return build_call_graph(project, cap=cap, include_self=include_self)[0]
 
 
 def match_call_nodes(nodes: set[str], symbol: str) -> list[str]:

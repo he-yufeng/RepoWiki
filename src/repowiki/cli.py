@@ -1604,6 +1604,58 @@ def static_call_path(repo: str, source: str, target: str, fmt: str):
         click.echo(" -> ".join(path))
 
 
+@cli.command(name="call-cycles")
+@click.argument("repo", type=click.Path(exists=True, file_okay=False))
+@click.option("--format", "fmt", type=click.Choice(["text", "json"]), default="text", show_default=True)
+@click.option("--check", is_flag=True, help="Exit 1 for a cycle, or 2 for partial coverage with no cycle found")
+def call_cycles_audit(repo: str, fmt: str, check: bool):
+    """Report static call cycles and one closed witness path per group."""
+    import json
+
+    from repowiki.core.call_cycles import build_call_cycle_report, serialize_call_cycles
+    from repowiki.core.models import ProjectContext, ScanReport
+    from repowiki.core.scanner import scan_directory
+
+    scan_report = ScanReport()
+    files = scan_directory(repo, report=scan_report)
+    report = build_call_cycle_report(ProjectContext(name=repo, root=repo, files=files))
+    partial = []
+    if scan_report.partial:
+        partial.append(scan_report.summary_line())
+        click.echo(f"Partial coverage: {scan_report.summary_line()}", err=True)
+    for error in report.parse_errors:
+        click.echo(f"Python parse skipped {error['path']}: {error['error']}", err=True)
+    if report.parse_errors:
+        partial.append(f"{len(report.parse_errors)} Python file(s) could not be parsed")
+
+    payload = serialize_call_cycles(report, repo)
+    if partial:
+        payload["partial_coverage"] = "; ".join(partial)
+    if fmt == "json":
+        click.echo(json.dumps(payload, ensure_ascii=False))
+    else:
+        counts = payload["counts"]
+        if not payload["cycles"]:
+            click.echo(
+                f"No static call cycles found in {counts['files_analyzed']} scanned Python file(s)."
+            )
+        else:
+            click.echo(
+                f"Static call cycles: {counts['cycles']} cycle(s) across "
+                f"{counts['files_analyzed']} scanned Python file(s):"
+            )
+            for cycle in payload["cycles"]:
+                click.echo("  " + ", ".join(cycle["functions"]))
+                click.echo("    " + " -> ".join(cycle["witness"]))
+        click.echo(payload["notes"])
+
+    if check:
+        if payload["cycles"]:
+            click.get_current_context().exit(1)
+        if partial:
+            click.get_current_context().exit(2)
+
+
 @cli.command(name="dataflow")
 @click.argument("repo", type=click.Path(exists=True, file_okay=False))
 @click.option(

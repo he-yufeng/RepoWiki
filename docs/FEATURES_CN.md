@@ -18,6 +18,7 @@
 - **静态调用链**：`repowiki callpath` 沿同一张调用图从一个函数走到另一个函数，打印一条稳定最短路线。两端都已索引但无路时返回 `null` 而不是报错，把"没有路径"和"符号不存在"分开。它描述扫描器解析出的调用边，不代表运行时分派。
 - **类数据流**：`repowiki dataflow` 列出每个项目类的 `producers`（构造函数调用或返回类型标注所在函数）和 `consumers`（接收该类参数标注的函数），与 wiki 架构页的数据流图使用同一份确定性 Python AST 视图。JSON 按类节点 id 排序，每个类给出已排序的 `producers` 和 `consumers` 列表；全程零 LLM 调用，CLI 和 Web 视图都不受 Mermaid 展示预算截断。侧栏的 Data Flow 页面展示同一份报告，节点可点进文件查看器，并能在本地按类名、生产者或消费者筛选。
 - **循环导入视图**：`repowiki cycles` 报告每个强连通文件分组，并为每组给出一条真实闭合导入路径。侧栏的 Import Cycles 页面通过 `GET /api/project/{id}/cycles` 读取同一份报告，组内文件和 witness 路径都能点进文件查看器，并可在本地按路径筛选。它只读取已解析的静态导入图，不枚举所有可能的环，也不代表运行时导入。
+- **静态调用环**：`repowiki call-cycles` 复用同一张确定性 Python 调用图，并把直接自递归纳入边，报告每个强连通函数分组及其中的一条闭合 witness 路径。`--format json` 给出函数列表、witness、函数与环计数、解析错误和覆盖提示；`--check` 发现调用环退出 1，扫描不完整但没有调用环时退出 2。Web 的 Call cycles 页面读取 `GET /api/project/{id}/call-cycles`，每个函数可点进调用关系页，并可在本地筛选分组。动态分派和未解析调用不在图内，这份报告是待复核清单，不是递归证明。
 - **离线符号搜索**：`repowiki symbols` 按不区分大小写的名称子串查找 Python 类、函数和类方法，给出签名和精确源码行区间。可以按类型过滤、限制条数，JSON 同时给出命中总数和是否截断，全程不调用模型。
 - **相对导入检查**：`repowiki relative-imports` 找出本地模块目标不存在的显式 Python 相对导入，给出源码行和 CI 退出码。空模块和命名空间包都能识别，不执行被检查的仓库。Web 的 Relative Imports 页面通过 `GET /api/project/{id}/relative-imports` 读取同一份报告，每行链接到源码行，并可在本地按文件、导入模块、目标、原因或行号筛选。
 - **类继承关系**：`repowiki inheritance` 列出 Python 类及其继承的被扫描类；解析同文件基类、扫描树内的显式导入和模块限定基类，其余基类留作未解析。Web 的 Class Inheritance 页面提供同一张表并链接到每个类定义。
@@ -95,6 +96,8 @@ repowiki unsafe-calls . --format json  # eval/exec、shell 与危险反序列化
 repowiki unsafe-calls . --check        # CI 用的危险调用候选退出码
 repowiki weak-hashes . --format json   # md5/sha1 哈希构造候选
 repowiki weak-hashes . --check         # CI 用的弱哈希候选退出码
+repowiki call-cycles . --format json   # Python 互相调用与直接自递归形成的静态调用环
+repowiki call-cycles . --check         # CI 用的调用环退出码
 repowiki secrets . --format json       # 硬编码密钥模式候选，匹配值已隐藏
 repowiki secrets . --check             # CI 用的密钥候选退出码
 repowiki scan . --site             # 在 Markdown 导出基础上生成 GitHub Pages 加载页
