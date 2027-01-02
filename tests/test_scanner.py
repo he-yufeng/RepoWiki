@@ -43,6 +43,36 @@ def test_scan_respects_gitignore_and_repowikiignore(tmp_path):
     assert "private.md" not in paths
 
 
+def test_scan_matches_gitignore_patterns_like_git(tmp_path):
+    (tmp_path / ".gitignore").write_text(
+        "/data\ngenerated/\ndocs/*.md\n**/fixtures\n*.tmp.py\n!keep.tmp.py\n",
+        encoding="utf-8",
+    )
+    kept = {
+        "src/data/loader.py",  # /data is tied to the root
+        "docs/guide/intro.md",  # * does not cross a slash
+        "src/generated.py",
+        "src/keep.tmp.py",
+    }
+    ignored = {
+        "data/dump.py",
+        "generated/a.py",
+        "src/api/generated/client.py",  # generated/ applies at every depth
+        "docs/index.md",
+        "fixtures/a.py",
+        "src/fixtures/b.py",
+        "src/old.tmp.py",
+    }
+    for rel in kept | ignored:
+        path = tmp_path / rel
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text("x = 1\n", encoding="utf-8")
+
+    paths = {f.path for f in scan_directory(tmp_path)}
+
+    assert paths - {".gitignore"} == kept
+
+
 def test_scan_skips_real_env_files_but_keeps_example(tmp_path):
     (tmp_path / ".env").write_text("OPENAI_API_KEY=real-secret\n", encoding="utf-8")
     (tmp_path / ".env.local").write_text("TOKEN=secret\n", encoding="utf-8")
