@@ -1,3 +1,5 @@
+import pytest
+
 from repowiki.core.graph import DependencyGraph
 from repowiki.core.models import FileInfo, ProjectContext
 
@@ -53,6 +55,48 @@ def test_javascript_relative_import_resolves_index_module():
     graph = DependencyGraph.build_from_project(project).graph
 
     assert ("frontend/src/app.ts", "frontend/src/store/index.ts") in graph.edges
+
+
+@pytest.mark.parametrize("language", ["javascript", "typescript"])
+@pytest.mark.parametrize(
+    "statement",
+    [
+        "import {\n  api,\n  type Client,\n} from './api';\n",
+        "import React, {\n  useState\n} from 'react'\nimport { api } from './api'\n",
+        "import './api';\n",
+        "export * from './api';\n",
+        "export {\n  api,\n} from './api';\n",
+        "const page = lazy(() => import('./api'));\n",
+    ],
+)
+def test_javascript_import_forms_create_edges(language, statement):
+    project = _project(
+        {
+            "src/app.js": (language, statement),
+            "src/api.js": (language, "export const api = {};\n"),
+        }
+    )
+
+    graph = DependencyGraph.build_from_project(project).graph
+
+    assert list(graph.edges) == [("src/app.js", "src/api.js")]
+
+
+def test_javascript_export_does_not_borrow_a_later_from():
+    project = _project(
+        {
+            "src/app.js": (
+                "javascript",
+                "export function load() {\n  return db.select('a').from('./api')\n}\n"
+                "export const label = `copied from './api'`\n",
+            ),
+            "src/api.js": ("javascript", "export const api = {};\n"),
+        }
+    )
+
+    graph = DependencyGraph.build_from_project(project).graph
+
+    assert not graph.edges
 
 
 def test_find_circular_dependencies_detects_mutual_imports():

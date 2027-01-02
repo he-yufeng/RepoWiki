@@ -12,20 +12,24 @@ import networkx as nx
 
 from repowiki.core.models import ProjectContext
 
+_JS_IMPORT_PATTERNS = [
+    # import/export ... from "x"; the clause may span lines, but never crosses
+    # a string, a semicolon, a call or an assignment into another statement
+    re.compile(r"""\b(?:import|export)\b[^'"`;()=]*?\bfrom\s*['"]([^'"]+)['"]"""),
+    # side-effect import "x"
+    re.compile(r"""^\s*import\s*['"]([^'"]+)['"]""", re.MULTILINE),
+    # require("x") and dynamic import("x")
+    re.compile(r"""\b(?:require|import)\s*\(\s*['"]([^'"]+)['"]\s*\)"""),
+]
+
 # import pattern regexes by language
 _IMPORT_PATTERNS = {
     "python": [
         re.compile(r"^\s*import\s+([\w.]+)", re.MULTILINE),
         re.compile(r"^\s*from\s+([\w.]+)\s+import", re.MULTILINE),
     ],
-    "javascript": [
-        re.compile(r"""import\s+.*?\s+from\s+['"]([^'"]+)['"]""", re.MULTILINE),
-        re.compile(r"""require\s*\(\s*['"]([^'"]+)['"]\s*\)""", re.MULTILINE),
-    ],
-    "typescript": [
-        re.compile(r"""import\s+.*?\s+from\s+['"]([^'"]+)['"]""", re.MULTILINE),
-        re.compile(r"""require\s*\(\s*['"]([^'"]+)['"]\s*\)""", re.MULTILINE),
-    ],
+    "javascript": _JS_IMPORT_PATTERNS,
+    "typescript": _JS_IMPORT_PATTERNS,
     "go": [
         re.compile(r'"([^"]+)"', re.MULTILINE),
     ],
