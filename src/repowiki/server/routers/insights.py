@@ -645,6 +645,30 @@ def get_identity_comparisons(project_id: str):
     return payload
 
 
+@router.get("/project/{project_id}/blocking-calls")
+def get_blocking_calls(project_id: str):
+    """Static blocking-call audit, the same as `repowiki blocking-calls`."""
+    project, err = _project_or_404(project_id)
+    if err:
+        return err
+
+    from repowiki.core.blocking_calls import (
+        build_blocking_call_report,
+        serialize_blocking_calls,
+    )
+
+    report = build_blocking_call_report(project)
+    payload = serialize_blocking_calls(report, project.name)
+    partial = []
+    if project.coverage is not None and project.coverage.partial:
+        partial.append(project.coverage.summary_line())
+    if report.parse_errors:
+        partial.append(f"{len(report.parse_errors)} Python file(s) could not be parsed")
+    if partial:
+        payload["partial_coverage"] = "; ".join(partial)
+    return payload
+
+
 @router.get("/project/{project_id}/call-cycles")
 def get_call_cycles(project_id: str):
     """Static call-cycle report, the same as `repowiki call-cycles`."""

@@ -91,6 +91,7 @@ export default function WikiView() {
         onUnsafeCalls={() => navigate(`/project/${id}/unsafe-calls`)}
         onWeakHashes={() => navigate(`/project/${id}/weak-hashes`)}
         onIdentityComparisons={() => navigate(`/project/${id}/identity-comparisons`)}
+        onBlockingCalls={() => navigate(`/project/${id}/blocking-calls`)}
         onCallCycles={() => navigate(`/project/${id}/call-cycles`)}
       />
 

@@ -63,6 +63,7 @@ def check_installed_trace(wheel):
             "core/unsafe_calls.py",
             "core/weak_hashes.py",
             "core/identity_comparisons.py",
+            "core/blocking_calls.py",
             "core/call_cycles.py",
             "server/routers/wiki.py",
             "server/routers/insights.py",
@@ -674,6 +675,39 @@ def check_installed_trace(wheel):
             cwd=work, env=env, capture_output=True, text=True, encoding="utf-8", check=False, timeout=20,
         )
         assert identity_check.returncode == 1
+
+        blocking_repo = Path(work) / "wheel-blocking-calls"
+        blocking_repo.mkdir()
+        (blocking_repo / "core.py").write_text(
+            "import asyncio\n"
+            "import time\n"
+            "\n"
+            "async def handler():\n"
+            "    time.sleep(1)\n"
+            "    await asyncio.sleep(0)\n"
+            "\n"
+            "async def clean():\n"
+            "    await asyncio.sleep(0)\n",
+            encoding="utf-8",
+        )
+        blocking_result = subprocess.run(
+            [str(cli), "blocking-calls", str(blocking_repo), "--format", "json"],
+            cwd=work, env=env, capture_output=True, text=True, encoding="utf-8", check=True, timeout=20,
+        )
+        assert not blocking_result.stderr, blocking_result.stderr
+        blocking_cli = json.loads(blocking_result.stdout)
+        assert blocking_cli["counts"]["findings"] == 1
+        assert blocking_cli["counts"]["kinds"] == {
+            "sleep": 1, "sync-http": 0, "blocking-subprocess": 0, "blocking-io": 0,
+        }
+        assert blocking_cli["findings"] == [
+            {"path": "core.py", "line": 5, "column": 5, "kind": "sleep", "function": "handler", "callee": "time.sleep"},
+        ]
+        blocking_check = subprocess.run(
+            [str(cli), "blocking-calls", str(blocking_repo), "--check"],
+            cwd=work, env=env, capture_output=True, text=True, encoding="utf-8", check=False, timeout=20,
+        )
+        assert blocking_check.returncode == 1
 
         call_cycle_repo = Path(work) / "wheel-call-cycles"
         call_cycle_repo.mkdir()
@@ -1384,6 +1418,12 @@ def check_installed_trace(wheel):
             for asset in (package / "server/static/assets").glob("*.js")
         )
         assert static_ui_has_identity_comparisons
+        static_ui_has_blocking_calls = any(
+            "Scanning for blocking calls in async functions..." in asset.read_text(encoding="utf-8", errors="ignore")
+            and "Blocking async calls" in asset.read_text(encoding="utf-8", errors="ignore")
+            for asset in (package / "server/static/assets").glob("*.js")
+        )
+        assert static_ui_has_blocking_calls
         static_ui_has_call_cycles = any(
             "Finding static call cycles..." in asset.read_text(encoding="utf-8", errors="ignore")
             and "Call cycles" in asset.read_text(encoding="utf-8", errors="ignore")
@@ -1437,6 +1477,9 @@ def check_installed_trace(wheel):
                       "identityComparisonsExit": identity_result.returncode,
                       "identityComparisonsCheckExit": identity_check.returncode,
                       "staticUiHasIdentityComparisons": static_ui_has_identity_comparisons,
+                      "blockingCallsExit": blocking_result.returncode,
+                      "blockingCallsCheckExit": blocking_check.returncode,
+                      "staticUiHasBlockingCalls": static_ui_has_blocking_calls,
                       "callsApiExit": calls_result.status_code, "staticUiHasCallRelations": static_ui_has_calls,
                       "hotspotsApiExit": hotspots_api.status_code, "staticUiHasHotspots": static_ui_has_hotspots,
                       "cardsApiExit": cards_api.status_code, "staticUiHasCardsGithub": static_ui_has_cards_github,
