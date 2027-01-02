@@ -1057,6 +1057,36 @@ export async function getIdentityComparisons(projectId: string): Promise<Identit
   return res.json();
 }
 
+export interface BlockingCallFindingEntry {
+  path: string;
+  line: number;
+  column: number;
+  kind: string;
+  function: string;
+  callee: string;
+}
+
+export interface BlockingCallsResponse {
+  root: string;
+  counts: {
+    python_files: number;
+    files_analyzed: number;
+    findings: number;
+    kinds: Record<string, number>;
+    parse_errors: number;
+  };
+  findings: BlockingCallFindingEntry[];
+  parse_errors: { path: string; line: number; error: string }[];
+  notes: string;
+  partial_coverage?: string;
+  error?: string;
+}
+
+export async function getBlockingCalls(projectId: string): Promise<BlockingCallsResponse> {
+  const res = await fetch(`${BASE}/project/${projectId}/blocking-calls`, { headers: getHeaders() });
+  return res.json();
+}
+
 export interface CallCycleEntry {
   functions: string[];
   witness: string[];
