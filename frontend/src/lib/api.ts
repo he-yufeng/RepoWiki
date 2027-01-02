@@ -1027,3 +1027,29 @@ export async function getWeakHashes(projectId: string): Promise<WeakHashesRespon
   const res = await fetch(`${BASE}/project/${projectId}/weak-hashes`, { headers: getHeaders() });
   return res.json();
 }
+
+export interface CallCycleEntry {
+  functions: string[];
+  witness: string[];
+}
+
+export interface CallCyclesResponse {
+  root: string;
+  counts: {
+    python_files: number;
+    files_analyzed: number;
+    functions: number;
+    cycles: number;
+    parse_errors: number;
+  };
+  cycles: CallCycleEntry[];
+  parse_errors: { path: string; line: number; error: string }[];
+  notes: string;
+  partial_coverage?: string;
+  error?: string;
+}
+
+export async function getCallCycles(projectId: string): Promise<CallCyclesResponse> {
+  const res = await fetch(`${BASE}/project/${projectId}/call-cycles`, { headers: getHeaders() });
+  return res.json();
+}
