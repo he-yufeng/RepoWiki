@@ -34,6 +34,7 @@
 - **可变默认参数审计**：`repowiki mutable-defaults` 用标准 AST 检查已扫描的 Python 文件，标出作为参数默认值的可变 list、dict、set 字面量和推导式，对 `list`、`dict`、`set`、`bytearray` 的调用，以及对直接或模块导入的 `collections.deque`、`defaultdict`、`OrderedDict`、`Counter` 的调用。JSON 报告路径、行号、列号、函数名、参数名、类别、各类别计数、解析错误和覆盖提示；`--check` 在有命中时退出 1，无命中但扫描不完整时退出 2。命中不代表函数真的修改了默认值；类属性和工厂式默认值不在范围内。Web 的 Mutable Defaults 页面读取 `GET /api/project/{id}/mutable-defaults`，逐行链接源码并支持关键字和类别筛选。
 - **危险调用审计**：`repowiki unsafe-calls` 用标准 AST 检查已扫描的 Python 文件，标出直接 `eval`/`exec` 调用、`os.system`/`os.popen`、带字面量真值 `shell` 关键字的 `subprocess.run`/`Popen`/`call`/`check_call`/`check_output`，以及 `pickle`/`marshal` 的 `load`/`loads` 调用。解析常见的模块与符号导入别名；不建模局部覆盖、间接引用和计算得到的 shell 参数。JSON 报告路径、行号、列号、类别、函数名、各类别计数、解析错误和覆盖提示；`--check` 在有命中时退出 1，无命中但扫描不完整时退出 2。Web 的 Unsafe Calls 页面读取 `GET /api/project/{id}/unsafe-calls`，逐行链接源码并支持关键字和类别筛选。这是静态审查清单，不是运行时证明。
 - **弱哈希审计**：`repowiki weak-hashes` 用标准 AST 检查已扫描的 Python 文件，标出直接调用 `hashlib.md5` / `hashlib.sha1`，以及用字面量 `md5` 或 `sha1` 名称调用 `hashlib.new` 的位置。解析常见的模块与符号导入别名；带 `usedforsecurity=False` 的调用会跳过，HMAC 摘要回调、局部覆盖和间接引用不在建模范围内。JSON 报告路径、行号、列号、算法和函数名，并附带算法计数、解析错误和覆盖提示；`--check` 在有命中时退出 1，无命中但扫描不完整时退出 2。Web 的 Weak Hashes 页面读取 `GET /api/project/{id}/weak-hashes`，逐行链接源码并支持关键字和算法筛选。这是静态审查清单，不是运行时证明。
+- **身份比较审计**：`repowiki identity-comparisons` 用标准 AST 检查已扫描的 Python 文件，标出任一侧为 `None` 和布尔值以外字面量的 `is` / `is not` 比较，覆盖字符串、bytes、数字（含一元正负号）、容器和 f-string。链式比较逐对检查；不建模运行时别名和自定义身份语义。JSON 报告路径、行号、列号、运算符、类别，以及各类别计数、解析错误和覆盖提示；`--check` 在有命中时退出 1，无命中但扫描不完整时退出 2。Web 的 Identity Comparisons 页面读取 `GET /api/project/{id}/identity-comparisons`，逐行链接源码并支持关键字和运算符筛选。这是静态审查清单，不是运行时证明。
 - **知识卡片**：卡片页把每个模块压成一张卡片：一句话用途、文件数、暴露的符号与关键概念、模块内链接、最先该打开的入口文件；仓库有可用 git 历史时，还会标出提交次数最多的改动热点文件。`GET /api/project/{id}/cards` 提供同一份结构化卡片；本地历史不足 10 个提交且检出的 origin 在 GitHub 时，带 `?github_history=true` 会最多查询 10 个已索引文件，每个文件一次有上限的 commits 请求，按模块轮流挑选、模块内优先直接引用者更多的文件，每张卡片保留前三名，任一请求失败则保持薄历史结果不变。响应的 `hotspots` 块给出 `source`（`local`、`github` 或 `null`）、`commits`、`min_commits`、`available`、`github_history_available`，使用 GitHub 计数时还有 `queried_files`；Web 的 Cards 页面展示热点来源，并用 `Use GitHub history` 按钮按需请求，不在页面加载时自动调用。在长文档之前先翻一遍卡片，是挑入口最快的方式。
 - **增量重跑**：输出目录里的 `.repowiki-state.json` 记录每个页面由哪些输入生成，再次扫描只重新生成源码有变化的页面，并清理被删模块对应的页面；JSON 和 HTML 导出在内容没有变化时直接不写盘。加 `--full` 可强制全量重建。没变的页面连 LLM 调用都省掉：分析结果存在按内容寻址的 SQLite 缓存里（`~/.repowiki/cache.db`），小改之后重扫对没动的模块零 API 调用。想提交后自动刷新，在 `.git/hooks/post-commit` 里触发一次 `repowiki scan . --site -o docs/wiki &`，或在 CI 里 push 后跑一次——缓存保证了它足够便宜，不需要常驻监听进程。
 - **diff 的评审顺序** — `repowiki diff . main...HEAD` 把一个变更涉及的文件按真实重要性排序（仓库全局 PageRank，外加每个文件的爆炸半径：有多少文件 import 它），评审从真正要紧的地方开始读。被删文件排在最后但不会消失；`--format json` 把同一份评审顺序交给 agent。
@@ -96,6 +97,8 @@ repowiki unsafe-calls . --format json  # eval/exec、shell 与危险反序列化
 repowiki unsafe-calls . --check        # CI 用的危险调用候选退出码
 repowiki weak-hashes . --format json   # md5/sha1 哈希构造候选
 repowiki weak-hashes . --check         # CI 用的弱哈希候选退出码
+repowiki identity-comparisons . --format json # 对非单例字面量的 is/is not 比较
+repowiki identity-comparisons . --check       # CI 用的身份比较候选退出码
 repowiki call-cycles . --format json   # Python 互相调用与直接自递归形成的静态调用环
 repowiki call-cycles . --check         # CI 用的调用环退出码
 repowiki secrets . --format json       # 硬编码密钥模式候选，匹配值已隐藏

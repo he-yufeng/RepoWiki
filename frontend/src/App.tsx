@@ -34,6 +34,7 @@ import DebuggersView from "./pages/DebuggersView";
 import MutableDefaultsView from "./pages/MutableDefaultsView";
 import UnsafeCallsView from "./pages/UnsafeCallsView";
 import WeakHashesView from "./pages/WeakHashesView";
+import IdentityComparisonsView from "./pages/IdentityComparisonsView";
 import CallCyclesView from "./pages/CallCyclesView";
 
 export default function App() {
@@ -75,6 +76,7 @@ export default function App() {
         <Route path="/project/:id/mutable-defaults" element={<MutableDefaultsView />} />
         <Route path="/project/:id/unsafe-calls" element={<UnsafeCallsView />} />
         <Route path="/project/:id/weak-hashes" element={<WeakHashesView />} />
+        <Route path="/project/:id/identity-comparisons" element={<IdentityComparisonsView />} />
         <Route path="/project/:id/call-cycles" element={<CallCyclesView />} />
       </Routes>
     </BrowserRouter>

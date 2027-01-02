@@ -1028,6 +1028,35 @@ export async function getWeakHashes(projectId: string): Promise<WeakHashesRespon
   return res.json();
 }
 
+export interface IdentityComparisonFindingEntry {
+  path: string;
+  line: number;
+  column: number;
+  operator: string;
+  kind: string;
+}
+
+export interface IdentityComparisonsResponse {
+  root: string;
+  counts: {
+    python_files: number;
+    files_analyzed: number;
+    findings: number;
+    kinds: Record<string, number>;
+    parse_errors: number;
+  };
+  findings: IdentityComparisonFindingEntry[];
+  parse_errors: { path: string; line: number; error: string }[];
+  notes: string;
+  partial_coverage?: string;
+  error?: string;
+}
+
+export async function getIdentityComparisons(projectId: string): Promise<IdentityComparisonsResponse> {
+  const res = await fetch(`${BASE}/project/${projectId}/identity-comparisons`, { headers: getHeaders() });
+  return res.json();
+}
+
 export interface CallCycleEntry {
   functions: string[];
   witness: string[];

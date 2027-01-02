@@ -621,6 +621,30 @@ def get_weak_hashes(project_id: str):
     return payload
 
 
+@router.get("/project/{project_id}/identity-comparisons")
+def get_identity_comparisons(project_id: str):
+    """Static identity-comparison audit, the same as `repowiki identity-comparisons`."""
+    project, err = _project_or_404(project_id)
+    if err:
+        return err
+
+    from repowiki.core.identity_comparisons import (
+        build_identity_comparison_report,
+        serialize_identity_comparisons,
+    )
+
+    report = build_identity_comparison_report(project)
+    payload = serialize_identity_comparisons(report, project.name)
+    partial = []
+    if project.coverage is not None and project.coverage.partial:
+        partial.append(project.coverage.summary_line())
+    if report.parse_errors:
+        partial.append(f"{len(report.parse_errors)} Python file(s) could not be parsed")
+    if partial:
+        payload["partial_coverage"] = "; ".join(partial)
+    return payload
+
+
 @router.get("/project/{project_id}/call-cycles")
 def get_call_cycles(project_id: str):
     """Static call-cycle report, the same as `repowiki call-cycles`."""

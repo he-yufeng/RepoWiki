@@ -62,6 +62,7 @@ def check_installed_trace(wheel):
             "core/mutable_defaults.py",
             "core/unsafe_calls.py",
             "core/weak_hashes.py",
+            "core/identity_comparisons.py",
             "core/call_cycles.py",
             "server/routers/wiki.py",
             "server/routers/insights.py",
@@ -638,6 +639,41 @@ def check_installed_trace(wheel):
             cwd=work, env=env, capture_output=True, text=True, encoding="utf-8", check=False, timeout=20,
         )
         assert weak_hash_check.returncode == 1
+
+        identity_repo = Path(work) / "wheel-identity-comparisons"
+        identity_repo.mkdir()
+        (identity_repo / "core.py").write_text(
+            'name = "x"\n'
+            'mode is "ready"\n'
+            "status is not 2\n"
+            'token is f"id-{name}"\n'
+            "value is None\n"
+            "flag is True\n",
+            encoding="utf-8",
+        )
+        identity_result = subprocess.run(
+            [str(cli), "identity-comparisons", str(identity_repo), "--format", "json"],
+            cwd=work, env=env, capture_output=True, text=True, encoding="utf-8", check=True, timeout=20,
+        )
+        assert not identity_result.stderr, identity_result.stderr
+        identity_cli = json.loads(identity_result.stdout)
+        assert identity_cli["counts"]["findings"] == 3
+        assert identity_cli["counts"]["kinds"] == {
+            "string": 2, "bytes": 0, "number": 1, "container": 0, "constant": 0,
+        }
+        assert [
+            (item["path"], item["line"], item["operator"], item["kind"])
+            for item in identity_cli["findings"]
+        ] == [
+            ("core.py", 2, "is", "string"),
+            ("core.py", 3, "is not", "number"),
+            ("core.py", 4, "is", "string"),
+        ]
+        identity_check = subprocess.run(
+            [str(cli), "identity-comparisons", str(identity_repo), "--check"],
+            cwd=work, env=env, capture_output=True, text=True, encoding="utf-8", check=False, timeout=20,
+        )
+        assert identity_check.returncode == 1
 
         call_cycle_repo = Path(work) / "wheel-call-cycles"
         call_cycle_repo.mkdir()
@@ -1342,6 +1378,12 @@ def check_installed_trace(wheel):
             for asset in (package / "server/static/assets").glob("*.js")
         )
         assert static_ui_has_weak_hashes
+        static_ui_has_identity_comparisons = any(
+            "Scanning for identity comparison candidates..." in asset.read_text(encoding="utf-8", errors="ignore")
+            and "Identity comparisons" in asset.read_text(encoding="utf-8", errors="ignore")
+            for asset in (package / "server/static/assets").glob("*.js")
+        )
+        assert static_ui_has_identity_comparisons
         static_ui_has_call_cycles = any(
             "Finding static call cycles..." in asset.read_text(encoding="utf-8", errors="ignore")
             and "Call cycles" in asset.read_text(encoding="utf-8", errors="ignore")
@@ -1392,6 +1434,9 @@ def check_installed_trace(wheel):
                       "staticUiHasTodos": static_ui_has_todos,
                       "secretsExit": secrets_result.returncode,
                       "staticUiHasSecrets": static_ui_has_secrets,
+                      "identityComparisonsExit": identity_result.returncode,
+                      "identityComparisonsCheckExit": identity_check.returncode,
+                      "staticUiHasIdentityComparisons": static_ui_has_identity_comparisons,
                       "callsApiExit": calls_result.status_code, "staticUiHasCallRelations": static_ui_has_calls,
                       "hotspotsApiExit": hotspots_api.status_code, "staticUiHasHotspots": static_ui_has_hotspots,
                       "cardsApiExit": cards_api.status_code, "staticUiHasCardsGithub": static_ui_has_cards_github,
